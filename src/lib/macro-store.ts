@@ -43,7 +43,7 @@ async function fetchYahoo(key: string, symbol: string, query: string): Promise<Y
 }
 
 // 櫃買指數：櫃買中心按月查詢（民國年），Yahoo 只有當日一筆、沒有歷史。
-// 收盤後才有當天資料，沒有盤中即時價，現價就用最後一筆收盤。
+// 櫃買中心收盤後才有當天資料，盤中的現價改用證交所 MIS 即時報價補上。
 async function fetchTpexIndex(key: string, from: Date): Promise<YahooResult> {
   const months: { y: number; m: number }[] = [];
   const end = new Date();
@@ -54,16 +54,44 @@ async function fetchTpexIndex(key: string, from: Date): Promise<YahooResult> {
   // 一次 3 個月，避免對櫃買中心同時發太多請求
   for (let i = 0; i < months.length; i += 3) {
     const results = await Promise.all(months.slice(i, i + 3).map(async ({ y, m }) => {
+      try {
       const res = await fetch(
         `https://www.tpex.org.tw/web/stock/iNdex_info/inxh/Inx_result.php?l=zh-tw&d=${y - 1911}/${String(m).padStart(2, "0")}&o=json`,
         { headers: UA, cache: "no-store", signal: AbortSignal.timeout(8000) },
       );
-      if (!res.ok) throw new Error(`TPEx ${y}/${m} ${res.status}`);
-      const json = await res.json();
+      // 單月失敗（櫃買中心偶爾擋連續請求）就跳過這個月，不讓整段作廢；下次執行會再補
+      if (!res.ok) return [];
+      const json = await res.json().catch(() => null);
       const data: string[][] = json?.tables?.[0]?.data ?? [];
       return data.map((r) => ({ key, date: r[0].replace(/\//g, "-"), close: Number(String(r[4]).replace(/,/g, "")) }));
+      } catch {
+        return [];
+      }
     }));
     for (const r of results.flat()) if (r.close > 0 && /^\d{4}-\d{2}-\d{2}$/.test(r.date)) rows.push(r);
+  }
+  // 盤中即時：櫃買中心的日資料收盤後才有，盤中改用證交所 MIS 的櫃買指數（otc_o00）補上今天
+  // 證交所偶爾回「因為安全性考量」的擋頁（非 JSON），跟 /api/stock 一樣重試幾次
+  for (let attempt = 0; attempt < 3; attempt++) {
+  try {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 500 * attempt));
+    const res = await fetch("https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=otc_o00.tw&json=1&delay=0", {
+      headers: UA, cache: "no-store", signal: AbortSignal.timeout(5000),
+    });
+    const x = (await res.json())?.msgArray?.[0];
+    const z = Number(x?.z);
+    const d = String(x?.d ?? "");
+    if (z > 0 && /^\d{8}$/.test(d)) {
+      const date = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+      if (!rows.length || date >= rows[rows.length - 1].date) {
+        if (rows.at(-1)?.date === date) rows.pop();
+        rows.push({ key, date, close: z });
+      }
+    }
+    break;
+  } catch {
+    // 被擋或逾時：重試；三次都失敗就只用日資料
+  }
   }
   return { live: rows.at(-1)?.close ?? null, rows };
 }
