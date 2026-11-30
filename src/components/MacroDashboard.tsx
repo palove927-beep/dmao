@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { GLOBAL_TABLE, MACRO_INSTRUMENTS, macroSignals, vixZone, type MacroGroup, type MacroQuote, type TipBlock } from "@/lib/macro";
+import { GLOBAL_TABLE, MACRO_INSTRUMENTS, macroSignals, vixZone, type MacroGroup, type MacroQuote, type TipBlock, SIGNAL_SOURCES } from "@/lib/macro";
 
 type SignalLog = { date: string; signal_key: string; level: "alert" | "watch"; title: string; meaning: string };
 
@@ -168,12 +168,23 @@ export default function MacroDashboard() {
             <div className="mdb-ok">目前沒有觸發 2-1 速查表中的非常態門檻。</div>
           ) : (
             <ul>
-              {signals.map((s) => (
-                <li key={s.title} className={s.level}>
-                  <b>{s.title}</b>
-                  <span>{s.meaning}</span>
-                </li>
-              ))}
+              {signals.map((s) => {
+                // 訊號依據的市場最新一筆收盤日期（例如費半週一亞洲盤時仍是上週五）
+                const asOf = (SIGNAL_SOURCES[s.key] ?? [])
+                  .map((k) => data[k]?.asOf)
+                  .filter((d): d is string => !!d)
+                  .sort()
+                  .at(-1);
+                return (
+                  <li key={s.title} className={s.level}>
+                    <b>
+                      {s.title}
+                      {asOf && <span className="mdb-asof">資料日期 {asOf}</span>}
+                    </b>
+                    <span>{s.meaning}</span>
+                  </li>
+                );
+              })}
             </ul>
           )}
           <div className="mdb-note">「急跌／急漲」以約一個月（21 個交易日）的變化衡量；美元指數看點數，其餘看百分比。</div>
@@ -285,6 +296,8 @@ const CSS = `
 .mdb-signals li.alert { background:#fee2e2; border:1px solid #fecaca; }
 .mdb-signals li.watch { background:#fef3c7; border:1px solid #fde68a; }
 .mdb-signals li span { font-size:13px; color:#374151; }
+.mdb-signals li .mdb-asof { font-size:12px; font-weight:600; color:#6b7280; background:rgba(255,255,255,.7);
+  border-radius:6px; padding:1px 8px; margin-left:8px; }
 .mdb-ok { background:#dcfce7; border:1px solid #bbf7d0; border-radius:8px; padding:8px 12px; font-size:14px; color:#166534; }
 .mdb-note { font-size:12px; color:#6b7280; margin-top:8px; }
 .mdb-help { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-left:5px;
