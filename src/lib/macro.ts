@@ -176,3 +176,20 @@ export function findMacro(ticker: string): MacroInstrument | null {
   const m = /^macro-(\w+)$/i.exec(ticker);
   return m ? MACRO_INSTRUMENTS.find((x) => x.key === m[1].toLowerCase()) ?? null : null;
 }
+
+// 每條訊號依據的市場。記錄訊號紀錄時，只在這些市場「當天有交易」的日子才記，
+// 否則美股休市（感恩節）或美股還沒開盤（週一的亞洲盤）時，會拿前一天的費半數字再記一次
+export const SIGNAL_SOURCES: Record<string, string[]> = {
+  sox_crash: ["sox"],
+  sox_below_ma240: ["sox"],
+  spx_drop: ["spx"],
+  dxy_up: ["dxy"],
+  dxy_down: ["dxy"],
+  gold_up: ["gold"],
+  brent_up: ["brent"],
+  brent_down: ["brent"],
+  vix_30: ["vix"],
+  yield_inversion: ["us10y", "ust2y"],
+  otc_below_2y: ["twii", "twoii"],
+  tw_both_below_2y: ["twii", "twoii"],
+};

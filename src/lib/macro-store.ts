@@ -4,7 +4,7 @@
 //   - 訊號：從最後檢查過的日期往後逐日重算；最近 3 天每次都重算，盤中數字收盤後會被更正
 import { getSupabase } from "@/lib/supabase";
 import { fetchAllRows } from "@/lib/supabase-paginate";
-import { MACRO_INSTRUMENTS, buildQuote, macroSignals, type MacroQuote, type MacroSignal } from "@/lib/macro";
+import { MACRO_INSTRUMENTS, SIGNAL_SOURCES, buildQuote, macroSignals, type MacroQuote, type MacroSignal } from "@/lib/macro";
 
 const UA = { "User-Agent": "Mozilla/5.0" };
 const DAY = 24 * 3600 * 1000;
@@ -271,8 +271,13 @@ export async function syncSignals(history: Record<string, PriceRow[]>): Promise<
   const signalRows: (MacroSignal & { date: string })[] = [];
   const dayRows: { date: string; signal_count: number; updated_at: string }[] = [];
   const now = new Date().toISOString();
+  // 各市場有交易的日期，用來判斷某條訊號當天能不能記
+  const traded = new Map<string, Set<string>>();
+  for (const [k, rows] of Object.entries(history)) traded.set(k, new Set(rows.map((r) => r.date)));
   for (const d of dates) {
-    const sigs = macroSignals(quotesAsOf(history, d));
+    const sigs = macroSignals(quotesAsOf(history, d)).filter((s) =>
+      (SIGNAL_SOURCES[s.key] ?? []).some((k) => traded.get(k)?.has(d)),
+    );
     for (const s of sigs) signalRows.push({ ...s, date: d });
     dayRows.push({ date: d, signal_count: sigs.length, updated_at: now });
   }

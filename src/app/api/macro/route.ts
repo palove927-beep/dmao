@@ -29,8 +29,8 @@ export async function GET(req: NextRequest) {
 
   try {
     const { live, backfilled } = await syncPrices();
-    // 往前補了舊歷史：兩年均線等指標會變，訊號紀錄整段重算
-    if (backfilled) await resetSignals();
+    // 往前補了舊歷史（兩年均線等指標會變），或手動 ?rebuild=signals（規則修改後）：訊號紀錄整段重算
+    if (backfilled || req.nextUrl.searchParams.get("rebuild") === "signals") await resetSignals();
     const history = await loadHistory();
     await syncSignals(history);
     data = quotesAsOf(history, undefined, live);
