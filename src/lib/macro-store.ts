@@ -43,7 +43,7 @@ async function fetchYahoo(key: string, symbol: string, query: string): Promise<Y
 }
 
 // 櫃買指數：櫃買中心按月查詢（民國年），Yahoo 只有當日一筆、沒有歷史。
-// 櫃買中心收盤後才有當天資料，盤中的現價改用證交所 MIS 即時報價補上。
+// 櫃買中心收盤後才有當天資料，盤中的現價改用證交所 MIS 即時報價補上（見 withMisIntraday）。
 async function fetchTpexIndex(key: string, from: Date): Promise<YahooResult> {
   const months: { y: number; m: number }[] = [];
   const end = new Date();
@@ -70,31 +70,45 @@ async function fetchTpexIndex(key: string, from: Date): Promise<YahooResult> {
     }));
     for (const r of results.flat()) if (r.close > 0 && /^\d{4}-\d{2}-\d{2}$/.test(r.date)) rows.push(r);
   }
-  // 盤中即時：櫃買中心的日資料收盤後才有，盤中改用證交所 MIS 的櫃買指數（otc_o00）補上今天
-  // 證交所偶爾回「因為安全性考量」的擋頁（非 JSON），跟 /api/stock 一樣重試幾次
-  for (let attempt = 0; attempt < 3; attempt++) {
-  try {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, 500 * attempt));
-    const res = await fetch("https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=otc_o00.tw&json=1&delay=0", {
-      headers: UA, cache: "no-store", signal: AbortSignal.timeout(5000),
-    });
-    const x = (await res.json())?.msgArray?.[0];
-    const z = Number(x?.z);
-    const d = String(x?.d ?? "");
-    if (z > 0 && /^\d{8}$/.test(d)) {
-      const date = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
-      if (!rows.length || date >= rows[rows.length - 1].date) {
-        if (rows.at(-1)?.date === date) rows.pop();
-        rows.push({ key, date, close: z });
-      }
-    }
-    break;
-  } catch {
-    // 被擋或逾時：重試；三次都失敗就只用日資料
-  }
-  }
-  return { live: rows.at(-1)?.close ?? null, rows };
+  // 盤中：櫃買中心的日資料收盤後才有，以證交所即時價補上今天
+  return withMisIntraday(key, "otc_o00", { live: rows.at(-1)?.close ?? null, rows });
 }
+
+// 證交所 MIS 即時指數（otc_o00 櫃買、tse_t00 加權）。
+// 偶爾回「因為安全性考量」的擋頁（非 JSON），跟 /api/stock 一樣重試幾次；都失敗回 null
+async function fetchMisIndex(code: "otc_o00" | "tse_t00"): Promise<{ date: string; close: number } | null> {
+  const ex = code.startsWith("otc") ? "otc" : "tse";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 500 * attempt));
+      const res = await fetch(`https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${ex}_${code.slice(4)}.tw&json=1&delay=0`, {
+        headers: UA, cache: "no-store", signal: AbortSignal.timeout(5000),
+      });
+      const x = (await res.json())?.msgArray?.[0];
+      const z = Number(x?.z);
+      const d = String(x?.d ?? "");
+      if (!(z > 0) || !/^\d{8}$/.test(d)) return null;
+      return { date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`, close: z };
+    } catch {
+      // 被擋或逾時：重試
+    }
+  }
+  return null;
+}
+
+// 以證交所即時價當作今天的數字（取代同一天的那筆）；抓不到就維持原本的日資料。
+// 盤中寫入的今天數字，下次執行從最後一筆前一天起重抓，會被正式收盤價覆蓋
+async function withMisIntraday(key: string, code: "otc_o00" | "tse_t00", r: YahooResult): Promise<YahooResult> {
+  const mis = await fetchMisIndex(code);
+  if (!mis) return r;
+  const rows = [...r.rows];
+  const last = rows.at(-1)?.date;
+  if (last && mis.date < last) return r;
+  if (last === mis.date) rows.pop();
+  rows.push({ key, date: mis.date, close: mis.close });
+  return { live: mis.close, rows };
+}
+
 
 // 美國財政部每日殖利率曲線（CSV，按年份）。只有收盤後的官方數字，現價就用最後一筆。
 async function fetchTreasury(key: string, column: string, from: Date): Promise<YahooResult> {
@@ -125,6 +139,8 @@ async function fetchTreasury(key: string, column: string, from: Date): Promise<Y
 function fetchSince(m: { key: string; symbol: string; source?: "tpex" | "treasury" }, from: Date, yahooQuery: string) {
   if (m.source === "tpex") return fetchTpexIndex(m.key, from);
   if (m.source === "treasury") return fetchTreasury(m.key, m.symbol, from);
+  // 加權指數：歷史日線用 Yahoo，今天的現價改用證交所即時價（與櫃買同一來源，兩者比較才準）
+  if (m.key === "twii") return fetchYahoo(m.key, m.symbol, yahooQuery).then((r) => withMisIntraday(m.key, "tse_t00", r));
   return fetchYahoo(m.key, m.symbol, yahooQuery);
 }
 
