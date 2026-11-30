@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MACRO_INSTRUMENTS, type MacroQuote, type TipBlock } from "@/lib/macro";
+import { MACRO_INSTRUMENTS, shortDate, type MacroQuote, type TipBlock } from "@/lib/macro";
 
 // /macro/[id] 走勢圖下方：這個項目相關的非常態規則（目前數值 vs 門檻）、訊號紀錄、課程看點
 
@@ -202,7 +202,7 @@ export default function MacroSignalPanel({ macroKey }: { macroKey: string }) {
                 <div key={d} className="msp-log-row">
                   <span className="msp-log-date">{d}</span>
                   <span className="msp-log-items">
-                    {items.map((s) => <span key={s.signal_key} className={`msp-pill ${s.level}`} title={s.meaning}>{s.title}</span>)}
+                    {items.map((s) => <span key={s.signal_key} className={`msp-pill ${s.level}`} title={s.meaning}>{s.title} {shortDate(d)}</span>)}
                   </span>
                 </div>
               ))}

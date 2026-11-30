@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { GLOBAL_TABLE, MACRO_INSTRUMENTS, macroSignals, vixZone, type MacroGroup, type MacroQuote, type TipBlock, SIGNAL_SOURCES } from "@/lib/macro";
+import { GLOBAL_TABLE, MACRO_INSTRUMENTS, macroSignals, vixZone, type MacroGroup, type MacroQuote, type TipBlock, SIGNAL_SOURCES, shortDate } from "@/lib/macro";
 
 type SignalLog = { date: string; signal_key: string; level: "alert" | "watch"; title: string; meaning: string };
 
@@ -179,7 +179,7 @@ export default function MacroDashboard() {
                   <li key={s.title} className={s.level}>
                     <b>
                       {s.title}
-                      {asOf && <span className="mdb-asof">資料日期 {asOf}</span>}
+                      {asOf && <span className="mdb-asof" title={`資料日期 ${asOf}`}>{shortDate(asOf)}</span>}
                     </b>
                     <span>{s.meaning}</span>
                   </li>
@@ -251,7 +251,7 @@ export default function MacroDashboard() {
                   <div className="mdb-log-date">{d}</div>
                   <div className="mdb-log-items">
                     {byDate.get(d)!.map((s) => (
-                      <span key={s.signal_key} className={`mdb-pill ${s.level}`} title={s.meaning}>{s.title}</span>
+                      <span key={s.signal_key} className={`mdb-pill ${s.level}`} title={s.meaning}>{s.title} {shortDate(d)}</span>
                     ))}
                   </div>
                 </div>
