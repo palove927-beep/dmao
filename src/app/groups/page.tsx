@@ -11,7 +11,8 @@ import { encodeGroup, decodeGroup } from "@/lib/group-share";
 import PageHeader from "@/components/PageHeader";
 import type { TrackQuote } from "@/app/api/track/route";
 
-// ─── 比價群組（localStorage，與 /track 的追蹤群組各自獨立）───
+// ─── 比較群組（localStorage，與 /track 的追蹤群組各自獨立）───
+// 頁面原本在 /compare，改名為 /groups；localStorage 的鍵名沿用舊名，已存的群組不受影響
 // 群組為主的結構：每個群組各自持有一份股票清單，同一支股票可同時存在多個群組。
 type Stock = { ticker: string; name: string };
 type Group = { name: string; stocks: Stock[] };
@@ -1076,7 +1077,7 @@ export default function ComparePage() {
             }}
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: "1px solid #eee", flexShrink: 0 }}>
-              <span style={{ fontSize: 16, fontWeight: "bold" }}>編輯比價群組</span>
+              <span style={{ fontSize: 16, fontWeight: "bold" }}>編輯比較群組</span>
               <button onClick={cancelEdit} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 22, color: "#9ca3af", lineHeight: 1 }}>×</button>
             </div>
 

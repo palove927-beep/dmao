@@ -28,7 +28,7 @@ const MAIN_NAV: NavItem[] = [
   { href: "/articles", label: "文章列表", tier: 1 },
   { href: "/stock/dmao", label: "貼上文章", tier: 1, editorOnly: true, icon: Plus },
   { href: "/track", label: "追蹤清單", tier: 2 },
-  { href: "/compare", label: "股價比價", tier: 2 },
+  { href: "/groups", label: "群組比較", tier: 2 },
 ];
 
 // 另一份資料的頁面。標題帶的年月是水溫表本身的版次，換表時跟著改。
