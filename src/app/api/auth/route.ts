@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { data } = await getSupabase()
-    .from("app_users")
+    .from("user_accounts")
     .select("id, name, role, status")
     .eq("code_hash", hashCode(code))
     .maybeSingle();
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, status: data.status, error: "此帳號未通過審核" }, { status: 403 });
   }
 
-  await getSupabase().from("app_users").update({ last_login_at: new Date().toISOString() }).eq("id", data.id);
+  await getSupabase().from("user_accounts").update({ last_login_at: new Date().toISOString() }).eq("id", data.id);
   const user = { id: data.id, name: data.name, role: data.role === "editor" ? "editor" : "member" } as const;
   const res = NextResponse.json({ ok: true, user, editor: canEdit(user) });
   setSessionCookie(res, data.id);

@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   const denied = await requireAdmin(req);
   if (denied) return denied;
   const { data, error } = await getSupabase()
-    .from("app_users")
+    .from("user_accounts")
     .select("id, name, status, role, created_at, approved_at, last_login_at")
     .neq("code_hash", "__owner__") // 管理員存清單用的專用列，不列出
     .order("created_at", { ascending: false });
@@ -38,7 +38,7 @@ export async function PATCH(req: NextRequest) {
     if (!["member", "editor"].includes(role)) return NextResponse.json({ ok: false, error: "role 不正確" }, { status: 400 });
     patch.role = role;
   }
-  const { error } = await getSupabase().from("app_users").update(patch).eq("id", id);
+  const { error } = await getSupabase().from("user_accounts").update(patch).eq("id", id);
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true });
 }
@@ -48,7 +48,7 @@ export async function DELETE(req: NextRequest) {
   if (denied) return denied;
   const id = req.nextUrl.searchParams.get("id");
   if (!id) return NextResponse.json({ ok: false, error: "缺少 id" }, { status: 400 });
-  const { error } = await getSupabase().from("app_users").delete().eq("id", id);
+  const { error } = await getSupabase().from("user_accounts").delete().eq("id", id);
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

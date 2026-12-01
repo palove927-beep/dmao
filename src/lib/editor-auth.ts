@@ -73,7 +73,7 @@ export async function getSessionUser(req: NextRequest): Promise<SessionUser | nu
   if (!id) return null;
   if (id === OWNER_ID) return ownerSessionUser();
   const { data } = await getSupabase()
-    .from("app_users")
+    .from("user_accounts")
     .select("id, name, role, status")
     .eq("id", id)
     .maybeSingle();

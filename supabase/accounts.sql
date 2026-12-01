@@ -2,7 +2,7 @@
 -- 在 Supabase → SQL Editor 執行一次即可
 
 -- 帳號：註冊時填名字＋自訂代碼，管理員核准後即可用代碼登入
-create table if not exists app_users (
+create table if not exists user_accounts (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   code_hash text not null unique,          -- 代碼的 HMAC，不存明碼
@@ -15,7 +15,7 @@ create table if not exists app_users (
 
 -- 個人清單：追蹤清單（track）與群組比較（compare），整份群組存成 JSON
 create table if not exists user_lists (
-  user_id uuid not null references app_users(id) on delete cascade,
+  user_id uuid not null references user_accounts(id) on delete cascade,
   kind text not null,                       -- track／compare
   data jsonb not null,
   updated_at timestamptz default now(),
@@ -23,5 +23,5 @@ create table if not exists user_lists (
 );
 
 -- 只允許伺服器端（service role）讀寫
-alter table app_users enable row level security;
+alter table user_accounts enable row level security;
 alter table user_lists enable row level security;

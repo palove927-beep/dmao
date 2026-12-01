@@ -11,10 +11,10 @@ const OWNER_HASH = "__owner__"; // 不是任何代碼的 HMAC，不可能被用�
 async function listOwnerId(userId: string): Promise<string> {
   if (userId !== "owner") return userId;
   const sb = getSupabase();
-  const { data } = await sb.from("app_users").select("id").eq("code_hash", OWNER_HASH).maybeSingle();
+  const { data } = await sb.from("user_accounts").select("id").eq("code_hash", OWNER_HASH).maybeSingle();
   if (data) return data.id;
   const { data: created, error } = await sb
-    .from("app_users")
+    .from("user_accounts")
     .insert({ name: "管理員", code_hash: OWNER_HASH, status: "approved", role: "member" })
     .select("id")
     .single();

@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "此代碼無法使用，請換一個" }, { status: 409 });
   }
 
-  const { error } = await getSupabase().from("app_users").insert({ name, code_hash: hashCode(code) });
+  const { error } = await getSupabase().from("user_accounts").insert({ name, code_hash: hashCode(code) });
   if (error) {
     const dup = error.code === "23505";
     return NextResponse.json(
