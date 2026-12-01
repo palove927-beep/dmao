@@ -4,7 +4,7 @@ import { useState } from "react";
 import { login, register } from "@/lib/auth";
 
 // 登入／註冊表單。登入只要代碼；註冊填名字＋自訂代碼，送出後等管理員核准
-export default function AccountPanel({ title, note }: { title?: string; note?: string }) {
+export default function AccountPanel({ title, note, compact }: { title?: string; note?: string; compact?: boolean }) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -35,7 +35,9 @@ export default function AccountPanel({ title, note }: { title?: string; note?: s
   };
 
   return (
-    <div style={{ maxWidth: 380, margin: "40px auto", border: "1px solid #e5e7eb", borderRadius: 14, padding: 24, boxShadow: "0 4px 16px rgba(15,23,42,.06)" }}>
+    <div style={compact
+      ? { width: 300 }
+      : { maxWidth: 380, margin: "40px auto", border: "1px solid #e5e7eb", borderRadius: 14, padding: 24, boxShadow: "0 4px 16px rgba(15,23,42,.06)" }}>
       {title && <h2 style={{ margin: "0 0 6px", fontSize: 18, color: "#1e3a5f" }}>{title}</h2>}
       {note && <p style={{ margin: "0 0 14px", fontSize: 13, color: "#6b7280" }}>{note}</p>}
 

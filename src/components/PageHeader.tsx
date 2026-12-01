@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { House, ChevronDown, Plus } from "lucide-react";
+import { House, ChevronDown, Plus, User } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { logout, useUser } from "@/lib/auth";
+import AccountPanel from "@/components/AccountPanel";
 import { MACRO_INSTRUMENTS } from "@/lib/macro";
 
 // 全站共用的頁首：左邊首頁、中間標題、右邊導覽列與各頁自己的按鈕。
@@ -255,25 +256,53 @@ export default function PageHeader({
   );
 }
 
-// 右上角帳號：未登入顯示「登入」；登入後顯示名字，管理員多一個「帳號審核」
+// 右上角帳號圖示：未登入灰色，登入後綠色。點開是小視窗：
+// 未登入 → 登入／新增帳號表單；已登入 → 名字、帳號審核（管理員）、登出
 function AccountBadge({ user }: { user: ReturnType<typeof useUser> }) {
-  const linkStyle = { fontSize: 13, color: "#1a56db", textDecoration: "none", whiteSpace: "nowrap" as const };
-  if (!user) return <Link href="/login" style={linkStyle}>登入</Link>;
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+
+  const roleLabel = user?.role === "admin" ? "管理員" : user?.role === "editor" ? "編輯者" : "一般帳號";
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 10, fontSize: 13, color: "#374151", whiteSpace: "nowrap" }}>
-      <span title={user.role === "admin" ? "管理員" : user.role === "editor" ? "編輯者" : "一般帳號"}>
-        {user.name}
-        {user.role !== "member" && (
-          <span style={{ marginLeft: 4, fontSize: 11, color: "#6b7280" }}>（{user.role === "admin" ? "管理員" : "編輯者"}）</span>
-        )}
-      </span>
-      {user.role === "admin" && <Link href="/admin/users" style={linkStyle}>帳號審核</Link>}
+    <div ref={ref} style={{ position: "relative" }}>
       <button
-        onClick={logout}
-        style={{ fontSize: 13, color: "#6b7280", background: "none", border: "none", cursor: "pointer", padding: 0 }}
+        onClick={() => setOpen((v) => !v)}
+        title={user ? `${user.name}（${roleLabel}）` : "帳號"}
+        aria-label="帳號"
+        style={{ background: "none", border: "none", cursor: "pointer", padding: "2px 6px", display: "flex", alignItems: "center",
+          color: user ? "#16a34a" : "#999" }}
       >
-        登出
+        <User size={20} strokeWidth={1.75} />
       </button>
-    </span>
+      {open && (
+        <div style={{ position: "absolute", right: 0, top: "calc(100% + 8px)", zIndex: 1000, background: "#fff",
+          border: "1px solid #e5e7eb", borderRadius: 12, boxShadow: "0 12px 32px rgba(15,23,42,.18)", padding: 16 }}>
+          {user ? (
+            <div style={{ minWidth: 180, fontSize: 14, color: "#374151", display: "flex", flexDirection: "column", gap: 10 }}>
+              <div><b>{user.name}</b><span style={{ marginLeft: 6, fontSize: 12, color: "#6b7280" }}>{roleLabel}</span></div>
+              {user.role === "admin" && (
+                <Link href="/admin/users" onClick={() => setOpen(false)} style={{ color: "#1a56db", textDecoration: "none" }}>帳號審核</Link>
+              )}
+              <button
+                onClick={() => { logout(); setOpen(false); }}
+                style={{ alignSelf: "flex-start", fontSize: 14, color: "#991b1b", background: "none", border: "none", cursor: "pointer", padding: 0 }}
+              >
+                登出
+              </button>
+            </div>
+          ) : (
+            <AccountPanel compact />
+          )}
+        </div>
+      )}
+    </div>
   );
 }
