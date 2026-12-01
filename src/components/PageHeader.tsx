@@ -34,11 +34,11 @@ const MAIN_NAV: NavItem[] = [
 ];
 
 // 另一份資料的頁面。標題帶的年月是水溫表本身的版次，換表時跟著改。
-const OTHER_PAGES = [
+const OTHER_PAGES: { href: string; label: string; source?: string; minRole?: "advanced" }[] = [
   { href: "/sectors", label: "26/08 族群熱度圖", source: "水溫表" },
   { href: "/pcb", label: "PCB 產業鏈", source: "產業鏈" },
-  { href: "/atypical", label: "非常態投資筆記", source: "課程筆記", minRole: "advanced" as const },
-  { href: "/macro", label: "總經儀表板", source: "Yahoo Finance" },
+  { href: "/atypical", label: "非常態投資筆記", source: "課程筆記", minRole: "advanced" },
+  { href: "/macro", label: "總經儀表板" }, // 資料來源寫在頁面底部說明
 ];
 
 // 其他資料頁的第二層名稱：/macro/compare、/macro/sox…
@@ -158,7 +158,7 @@ function OtherPagesMenu({ currentHref, user }: { currentHref: string; user: Retu
               }}
             >
               <span style={{ flex: 1 }}>{p.label}</span>
-              <span style={sourceTagStyle}>{p.source}</span>
+              {p.source && <span style={sourceTagStyle}>{p.source}</span>}
             </Link>
           ))}
         </div>
@@ -230,7 +230,7 @@ export default function PageHeader({
             )}
           </span>
         ))}
-        {other && <span style={sourceTagStyle}>{other.source}</span>}
+        {other?.source && <span style={sourceTagStyle}>{other.source}</span>}
       </nav>
 
       <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
