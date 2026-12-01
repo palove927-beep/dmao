@@ -297,7 +297,8 @@ export default function StockDetail({ ticker }: { ticker: string }) {
     return () => { cancelled = true; };
   }, [ticker]);
 
-  // 今日即時報價（含當日漲跌）
+  // 今日即時報價（含當日漲跌）。按「重新抓取」時 quoteTick 加一，立刻重抓一次
+  const [quoteTick, setQuoteTick] = useState(0);
   useEffect(() => {
     const isTw = /^\d{4,6}$/.test(ticker);
     const isUs = /^[A-Za-z][A-Za-z0-9.-]*$/.test(ticker);
@@ -316,7 +317,7 @@ export default function StockDetail({ ticker }: { ticker: string }) {
     load();
     const interval = setInterval(load, 30000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [ticker]);
+  }, [ticker, quoteTick]);
 
   // loading 初值就是 true，首次載入不需要再設一次；
   // 「重新抓取」的 refreshing 由事件處理器負責，不放在 effect 裡
@@ -332,8 +333,26 @@ export default function StockDetail({ ticker }: { ticker: string }) {
     } finally {
       setLoading(false);
       setRefreshing(false);
+      setFetchedAt(Date.now());
     }
   }, [ticker]);
+
+  // 「重新抓取」一分鐘內只能按一次，避免過度操作（外部行情站對連續請求敏感）
+  const REFRESH_COOLDOWN = 60;
+  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (fetchedAt == null) return;
+    const id = setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      if (t - fetchedAt > (REFRESH_COOLDOWN + 1) * 1000) clearInterval(id);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [fetchedAt]);
+  const cooldownLeft = fetchedAt == null
+    ? 0
+    : Math.min(REFRESH_COOLDOWN, Math.max(0, REFRESH_COOLDOWN - Math.floor((now - fetchedAt) / 1000)));
 
   // 同上：setState 都在 await 之後，包一層本地 async 讓非同步的事實看得出來
   useEffect(() => {
@@ -573,20 +592,20 @@ export default function StockDetail({ ticker }: { ticker: string }) {
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <button
-                  onClick={() => { setRefreshing(true); fetchData(true); }}
-                  disabled={refreshing}
-                  title="重新抓取完整一年資料"
+                  onClick={() => { setRefreshing(true); fetchData(true); setQuoteTick((t) => t + 1); }}
+                  disabled={refreshing || cooldownLeft > 0}
+                  title={cooldownLeft > 0 ? "一分鐘內只能重新抓取一次" : "重新抓取完整一年資料"}
                   style={{
                     padding: "5px 12px",
                     fontSize: 13,
                     border: "1px solid #d1d5db",
                     borderRadius: 6,
                     background: "#fff",
-                    color: refreshing ? "#9ca3af" : "#374151",
-                    cursor: refreshing ? "not-allowed" : "pointer",
+                    color: refreshing || cooldownLeft > 0 ? "#9ca3af" : "#374151",
+                    cursor: refreshing || cooldownLeft > 0 ? "not-allowed" : "pointer",
                   }}
                 >
-                  {refreshing ? "重新抓取中..." : "重新抓取"}
+                  {refreshing ? "重新抓取中..." : cooldownLeft > 0 ? `${cooldownLeft} 秒後可重新抓取` : "重新抓取"}
                 </button>
                 {hasOhlc && (
                   <div style={{ display: "flex" }}>

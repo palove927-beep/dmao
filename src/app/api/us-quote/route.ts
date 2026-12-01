@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fetchUsQuotes } from "@/lib/us-quote";
 import { stockNameOr } from "@/lib/stock-name";
-import { findMacro } from "@/lib/macro";
+import { findMacro, MIS_CODE } from "@/lib/macro";
+import { fetchMisIndex } from "@/lib/macro-store";
 import type { TrackQuote } from "@/app/api/track/route";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +15,19 @@ export async function GET(req: NextRequest) {
   const ticker = macro ? raw : raw.toUpperCase();
   if (!macro && !/^[A-Z][A-Z0-9.-]{0,9}$/.test(ticker)) {
     return NextResponse.json({ ok: false, error: "ticker 格式不正確" }, { status: 400 });
+  }
+  // 加權、櫃買：直接問證交所即時價（昨收也用證交所的）
+  const misCode = macro ? MIS_CODE[macro.key] : undefined;
+  if (macro && misCode) {
+    const mis = await fetchMisIndex(misCode);
+    if (!mis) return NextResponse.json({ ok: false, error: "查無報價" }, { status: 404 });
+    const chg = mis.yesterday ? Math.round((mis.close - mis.yesterday) * 100) / 100 : null;
+    const quote: TrackQuote = {
+      ticker, name: macro.label, price: mis.close, change: chg,
+      changePercent: chg != null && mis.yesterday ? Math.round((chg / mis.yesterday) * 10000) / 100 : null,
+      open: mis.open, high: mis.high, low: mis.low, yesterday: mis.yesterday, volume: null, limit: null,
+    };
+    return NextResponse.json({ ok: true, data: { [ticker]: quote } }, { headers: { "Cache-Control": "s-maxage=60, stale-while-revalidate=60" } }); // 一分鐘內不重複打證交所
   }
   if (macro?.source) return NextResponse.json({ ok: false, error: "此項目沒有即時報價" }, { status: 404 });
   const [q] = await fetchUsQuotes([macro ? macro.symbol : ticker]);

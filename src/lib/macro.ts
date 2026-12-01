@@ -196,3 +196,6 @@ export const SIGNAL_SOURCES: Record<string, string[]> = {
 
 // 資料日期的簡短寫法：2026-11-27 → (11/27)
 export const shortDate = (d: string) => `(${d.slice(5, 7)}/${d.slice(8, 10)})`;
+
+// 有證交所盤中即時價的項目（個股頁的現價與今天那根 K 線用）
+export const MIS_CODE: Record<string, "otc_o00" | "tse_t00"> = { twoii: "otc_o00", twii: "tse_t00" };

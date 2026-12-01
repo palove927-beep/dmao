@@ -4,7 +4,8 @@ import { stockNameOr } from "@/lib/stock-name";
 import { taiwanToday, isStale } from "@/lib/market-day";
 import { getSupabase } from "@/lib/supabase";
 import { fetchUsHistory } from "@/lib/us-quote";
-import { findMacro } from "@/lib/macro";
+import { findMacro, MIS_CODE } from "@/lib/macro";
+import { fetchMisIndex } from "@/lib/macro-store";
 
 export const dynamic = "force-dynamic";
 
@@ -292,10 +293,25 @@ export async function GET(
         // Supabase 無法連線：下面回查無資料
       }
     }
+    // 加權、櫃買：今天那根用證交所即時的開高低收（資料庫要等 /api/macro 跑過才會更新）
+    const misCode = MIS_CODE[macro.key];
+    if (misCode) {
+      const mis = await fetchMisIndex(misCode);
+      if (mis && (!prices.length || mis.date >= prices[prices.length - 1].date)) {
+        if (prices.at(-1)?.date === mis.date) prices.pop();
+        prices.push(mis.open && mis.high && mis.low
+          ? { date: mis.date, open: mis.open, high: mis.high, low: mis.low, close: mis.close }
+          : { date: mis.date, close: mis.close });
+      }
+    }
     if (prices.length === 0) {
       return NextResponse.json({ ok: false, error: "查無資料" }, { status: 404 });
     }
-    return NextResponse.json({ ok: true, ticker, name: macro.label, currency: "USD", prices, source: "api" });
+    // 一分鐘內的重複請求（含「重新抓取」）由 CDN 快取回應，不重複打 Yahoo／證交所
+    return NextResponse.json(
+      { ok: true, ticker, name: macro.label, currency: "USD", prices, source: "api" },
+      { headers: { "Cache-Control": "s-maxage=60, stale-while-revalidate=60" } },
+    );
   }
 
   // 美股（非數字代碼）：直接向 Yahoo／Stooq 取近一年日線，不寫進資料庫

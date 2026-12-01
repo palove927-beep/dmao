@@ -76,7 +76,9 @@ async function fetchTpexIndex(key: string, from: Date): Promise<YahooResult> {
 
 // 證交所 MIS 即時指數（otc_o00 櫃買、tse_t00 加權）。
 // 偶爾回「因為安全性考量」的擋頁（非 JSON），跟 /api/stock 一樣重試幾次；都失敗回 null
-async function fetchMisIndex(code: "otc_o00" | "tse_t00"): Promise<{ date: string; close: number } | null> {
+export type MisIndex = { date: string; close: number; open: number | null; high: number | null; low: number | null; yesterday: number | null };
+
+export async function fetchMisIndex(code: "otc_o00" | "tse_t00"): Promise<MisIndex | null> {
   const ex = code.startsWith("otc") ? "otc" : "tse";
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -88,7 +90,8 @@ async function fetchMisIndex(code: "otc_o00" | "tse_t00"): Promise<{ date: strin
       const z = Number(x?.z);
       const d = String(x?.d ?? "");
       if (!(z > 0) || !/^\d{8}$/.test(d)) return null;
-      return { date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`, close: z };
+      const n = (v: unknown) => { const x = Number(v); return x > 0 ? x : null; };
+      return { date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`, close: z, open: n(x?.o), high: n(x?.h), low: n(x?.l), yesterday: n(x?.y) };
     } catch {
       // 被擋或逾時：重試
     }
