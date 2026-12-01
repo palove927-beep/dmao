@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabase } from "@/lib/supabase";
 import { hashCode, isOwnerCode } from "@/lib/editor-auth";
+import { CODE_RULE, validCode } from "@/lib/code-rule";
 
 // 註冊：名字＋自訂代碼，建立「待審核」帳號，管理員核准後才能登入
 export async function POST(req: NextRequest) {
@@ -11,8 +12,8 @@ export async function POST(req: NextRequest) {
   if (!name || name.length > 30) {
     return NextResponse.json({ ok: false, error: "請填寫名字（30 字以內）" }, { status: 400 });
   }
-  if (code.length < 4 || code.length > 32) {
-    return NextResponse.json({ ok: false, error: "代碼需為 4～32 個字元" }, { status: 400 });
+  if (!validCode(code)) {
+    return NextResponse.json({ ok: false, error: CODE_RULE }, { status: 400 });
   }
   // 代碼就是登入憑證，必須唯一；重複時不透露是誰在用
   if (isOwnerCode(code)) {

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { login, register } from "@/lib/auth";
+import { CODE_RULE, validCode } from "@/lib/code-rule";
 
 // 登入／註冊表單。登入只要代碼；註冊填名字＋自訂代碼，送出後等管理員核准
 export default function AccountPanel({ title, note, compact }: { title?: string; note?: string; compact?: boolean }) {
@@ -18,6 +19,11 @@ export default function AccountPanel({ title, note, compact }: { title?: string;
       const r = await login(code);
       if (!r.ok) setMsg({ kind: r.status === "pending" ? "info" : "error", text: r.error });
     } else {
+      if (!validCode(code)) {
+        setMsg({ kind: "error", text: CODE_RULE });
+        setBusy(false);
+        return;
+      }
       const r = await register(name, code);
       if (r.ok) {
         setMsg({ kind: "info", text: "已送出申請，管理員核准後，輸入同一組代碼即可登入。" });
@@ -64,12 +70,12 @@ export default function AccountPanel({ title, note, compact }: { title?: string;
           </label>
         )}
         <label style={{ display: "block", fontSize: 13, color: "#374151", marginBottom: 6 }}>
-          {mode === "register" ? "自訂代碼（4～32 字元，之後用它登入）" : "代碼"}
+          {mode === "register" ? "自訂代碼（6～10 字元，含英文與數字，之後用它登入）" : "代碼"}
           <input
             type="password"
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            maxLength={32}
+            maxLength={mode === "register" ? 10 : 32}
             style={input}
             autoComplete={mode === "register" ? "new-password" : "current-password"}
           />
