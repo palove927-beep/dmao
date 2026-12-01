@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabase } from "@/lib/supabase";
-import { hashCode, isOwnerCode } from "@/lib/editor-auth";
+import { hashCode } from "@/lib/editor-auth";
 import { CODE_RULE, validCode } from "@/lib/code-rule";
 
 // 註冊：名字＋自訂代碼，建立「待審核」帳號，管理員核准後才能登入
@@ -15,10 +15,7 @@ export async function POST(req: NextRequest) {
   if (!validCode(code)) {
     return NextResponse.json({ ok: false, error: CODE_RULE }, { status: 400 });
   }
-  // 代碼就是登入憑證，必須唯一；重複時不透露是誰在用
-  if (isOwnerCode(code)) {
-    return NextResponse.json({ ok: false, error: "此代碼無法使用，請換一個" }, { status: 409 });
-  }
+  // 代碼就是登入憑證，必須唯一（資料庫 unique）；重複時不透露是誰在用
 
   const { error } = await getSupabase().from("user_accounts").insert({ name, code_hash: hashCode(code) });
   if (error) {

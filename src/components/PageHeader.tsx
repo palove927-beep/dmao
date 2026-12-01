@@ -243,10 +243,15 @@ export default function PageHeader({
         {other ? null : (
           <>
             {visible.filter((i) => i.tier === 1).map(renderPill)}
-            <Divider />
-            {visible.filter((i) => i.tier === 2).map(renderPill)}
-            <Divider />
-            <OtherPagesMenu currentHref={active} />
+            {/* 未登入只顯示即時報價與文章列表；追蹤清單、群組比較與其他資料頁要登入後才出現 */}
+            {user && (
+              <>
+                <Divider />
+                {visible.filter((i) => i.tier === 2).map(renderPill)}
+                <Divider />
+                <OtherPagesMenu currentHref={active} />
+              </>
+            )}
           </>
         )}
         {actions}

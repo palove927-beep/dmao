@@ -7,7 +7,7 @@ create table if not exists user_accounts (
   name text not null,
   code_hash text not null unique,          -- 代碼的 HMAC，不存明碼
   status text not null default 'pending',  -- pending 待審核／approved 已核准／rejected 已拒絕
-  role text not null default 'member',     -- member 一般／editor 可編輯文章與標記
+  role text not null default 'member',     -- member 一般／editor 可編輯文章與標記／admin 管理員（可審核帳號）
   created_at timestamptz default now(),
   approved_at timestamptz,
   last_login_at timestamptz

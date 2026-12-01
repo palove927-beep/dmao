@@ -7,7 +7,7 @@ import { useUser } from "@/lib/auth";
 
 // 帳號審核（僅管理員）：核准／拒絕申請、設定編輯權限、刪除帳號
 type Row = {
-  id: string; name: string; status: "pending" | "approved" | "rejected"; role: "member" | "editor";
+  id: string; name: string; status: "pending" | "approved" | "rejected"; role: "member" | "editor" | "admin";
   created_at: string; approved_at: string | null; last_login_at: string | null;
 };
 
@@ -53,7 +53,7 @@ export default function AdminUsersPage() {
     </div>
   );
 
-  if (!user) return wrap(<AccountPanel title="帳號審核" note="請用管理員代碼登入。" />);
+  if (!user) return wrap(<AccountPanel title="帳號審核" note="請用管理員帳號的代碼登入。" />);
   if (user.role !== "admin") return wrap(<p style={{ color: "#6b7280" }}>只有管理員可以審核帳號。</p>);
 
   const btn = (bg: string, color = "#fff"): React.CSSProperties => ({
@@ -66,7 +66,7 @@ export default function AdminUsersPage() {
       <h1 style={{ fontSize: 22, color: "#1e3a5f", margin: "8px 0 4px" }}>帳號審核</h1>
       <p style={{ fontSize: 13, color: "#6b7280", margin: "0 0 14px" }}>
         {rows ? `共 ${rows.length} 個帳號，${pending} 個待審核。` : "載入中…"}
-        核准後，對方輸入自己的代碼即可登入；「編輯者」可以貼上文章、編輯標記。
+        核准後，對方輸入自己的代碼即可登入。權限：編輯者可貼上文章、編輯標記；管理員另可審核帳號。
       </p>
       {error && <p style={{ color: "#991b1b" }}>{error}</p>}
       <div style={{ overflowX: "auto", border: "1px solid #e5e7eb", borderRadius: 10 }}>
@@ -86,18 +86,25 @@ export default function AdminUsersPage() {
                   </span>
                 </td>
                 <td style={{ padding: "8px 12px" }}>
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, cursor: "pointer" }}>
-                    <input type="checkbox" checked={r.role === "editor"} onChange={(e) => patch(r.id, { role: e.target.checked ? "editor" : "member" })} />
-                    編輯者
-                  </label>
+                  <select
+                    value={r.role}
+                    disabled={r.id === user.id}
+                    title={r.id === user.id ? "不能變更自己的權限" : undefined}
+                    onChange={(e) => patch(r.id, { role: e.target.value })}
+                    style={{ fontSize: 13, padding: "2px 6px", borderRadius: 6, border: "1px solid #d1d5db" }}
+                  >
+                    <option value="member">一般</option>
+                    <option value="editor">編輯者</option>
+                    <option value="admin">管理員</option>
+                  </select>
                 </td>
                 <td style={{ padding: "8px 12px", fontSize: 13, color: "#6b7280" }}>{fmt(r.created_at)}</td>
                 <td style={{ padding: "8px 12px", fontSize: 13, color: "#6b7280" }}>{fmt(r.last_login_at)}</td>
                 <td style={{ padding: "8px 12px", display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {r.status !== "approved" && <button style={btn("#16a34a")} onClick={() => patch(r.id, { status: "approved" })}>核准</button>}
                   {r.status === "pending" && <button style={btn("#dc2626")} onClick={() => patch(r.id, { status: "rejected" })}>拒絕</button>}
-                  {r.status === "approved" && <button style={btn("#f3f4f6", "#374151")} onClick={() => patch(r.id, { status: "rejected" })}>停用</button>}
-                  <button style={btn("#fff", "#991b1b")} onClick={() => remove(r)}>刪除</button>
+                  {r.status === "approved" && r.id !== user.id && <button style={btn("#f3f4f6", "#374151")} onClick={() => patch(r.id, { status: "rejected" })}>停用</button>}
+                  {r.id !== user.id && <button style={btn("#fff", "#991b1b")} onClick={() => remove(r)}>刪除</button>}
                 </td>
               </tr>
             ))}

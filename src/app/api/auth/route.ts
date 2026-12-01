@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabase } from "@/lib/supabase";
-import {
-  SESSION_COOKIE, canEdit, getSessionUser, hashCode, isOwnerCode, ownerSessionUser, setSessionCookie,
-} from "@/lib/editor-auth";
+import { SESSION_COOKIE, canEdit, getSessionUser, hashCode, setSessionCookie, toRole } from "@/lib/editor-auth";
 
 // 目前登入的帳號（前端用來同步登入狀態）
 export async function GET(req: NextRequest) {
@@ -12,18 +10,11 @@ export async function GET(req: NextRequest) {
 
 const slow = () => new Promise((r) => setTimeout(r, 1000)); // 拖慢暴力猜碼
 
-// 登入：輸入代碼。管理員代碼（EDITOR_CODE）或已核准帳號的代碼才發 cookie
+// 登入：輸入代碼，查 user_accounts；已核准的帳號才發 cookie
 export async function POST(req: NextRequest) {
   const { code } = await req.json().catch(() => ({ code: null }));
   if (typeof code !== "string" || !code.trim()) {
     return NextResponse.json({ ok: false, error: "請輸入代碼" }, { status: 400 });
-  }
-
-  if (isOwnerCode(code)) {
-    const user = ownerSessionUser();
-    const res = NextResponse.json({ ok: true, user, editor: true });
-    setSessionCookie(res, user.id);
-    return res;
   }
 
   const { data } = await getSupabase()
@@ -44,7 +35,7 @@ export async function POST(req: NextRequest) {
   }
 
   await getSupabase().from("user_accounts").update({ last_login_at: new Date().toISOString() }).eq("id", data.id);
-  const user = { id: data.id, name: data.name, role: data.role === "editor" ? "editor" : "member" } as const;
+  const user = { id: data.id, name: data.name, role: toRole(data.role) };
   const res = NextResponse.json({ ok: true, user, editor: canEdit(user) });
   setSessionCookie(res, data.id);
   return res;
