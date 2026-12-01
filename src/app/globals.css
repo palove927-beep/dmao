@@ -12,12 +12,9 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+/* 全站頁面都以淺色設計（文字顏色寫死為深色），不跟隨系統深色模式；
+   否則瀏覽器開深色模式時，沒有自訂白底的頁面會變成黑底深字 */
+:root { color-scheme: light; }
 
 body {
   background: var(--background);

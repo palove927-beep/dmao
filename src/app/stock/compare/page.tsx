@@ -1393,7 +1393,7 @@ export default function ComparePage() {
   useListSync("compare", STORAGE_KEY, user);
   if (!user) {
     return (
-      <div style={{ maxWidth: 1000, margin: "0 auto", padding: "20px 16px", fontFamily: "sans-serif", minHeight: "100vh" }}>
+      <div style={{ maxWidth: 1000, margin: "0 auto", padding: "20px 16px", fontFamily: "sans-serif", minHeight: "100vh", background: "#fff", color: "#222" }}>
         <PageHeader />
         <AccountPanel title="群組比較需要登入" note="登入後，群組比較會存在你的帳號，換裝置也看得到。第一次登入時，這台電腦上原有的資料會自動匯入。" />
       </div>

@@ -47,7 +47,7 @@ export default function AdminUsersPage() {
   };
 
   const wrap = (children: React.ReactNode) => (
-    <div style={{ maxWidth: 1000, margin: "0 auto", padding: "20px 16px", fontFamily: "sans-serif", minHeight: "100vh", color: "#1f2937" }}>
+    <div style={{ maxWidth: 1000, margin: "0 auto", padding: "20px 16px", fontFamily: "sans-serif", minHeight: "100vh", background: "#fff", color: "#1f2937" }}>
       <PageHeader />
       {children}
     </div>
