@@ -4,7 +4,7 @@ import { getSupabase } from "@/lib/supabase";
 
 // 伺服器端的帳號與權限驗證。所有帳號（包含管理員）都存在 Supabase 的 user_accounts。
 //
-// 帳號：註冊時填名字＋自訂代碼（存 HMAC，不存明碼），狀態 pending；管理員核准後才能登入。
+// 帳號：註冊時填名字＋自訂代碼（code 欄直接存代碼），狀態 pending；管理員核准後才能登入。
 // 登入：輸入代碼 → 查 user_accounts → 已核准就發 httpOnly cookie（簽章的 session）。
 // 權限：role = member 一般／editor 可編輯文章與標記／admin 另可審核帳號。
 // 第一個管理員：資料庫裡還沒有 admin 時，用 /api/auth/bootstrap 建立（建好後該 API 失效）。
@@ -15,8 +15,8 @@ export const SESSION_MAX_AGE = 60 * 60 * 24 * 365; // 一年
 export type Role = "member" | "editor" | "admin";
 export type SessionUser = { id: string; name: string; role: Role };
 
-// 簽章金鑰：優先用 EDITOR_SECRET，未設定就借用同樣只存在伺服器端的 service role key。
-// 代碼的 HMAC 也用它算，所以設定後不要再更換，否則所有人的代碼都會失效
+// 簽章金鑰（session cookie 用）：優先用 EDITOR_SECRET，未設定就借用同樣只存在伺服器端的 service role key。
+// 更換後所有人需要重新登入一次
 function signingKey(): string {
   const key = process.env.EDITOR_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!key) throw new Error("Missing EDITOR_SECRET or SUPABASE_SERVICE_ROLE_KEY");
@@ -29,11 +29,6 @@ function safeEqual(a: string, b: string): boolean {
   const ba = Buffer.from(a);
   const bb = Buffer.from(b);
   return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
-}
-
-// 代碼只存 HMAC：同一個代碼永遠得到同一個值，可用來查詢；資料庫外洩也看不到明碼
-export function hashCode(code: string): string {
-  return hmac(`dmao-user:${code}`);
 }
 
 export const toRole = (r: unknown): Role => (r === "admin" ? "admin" : r === "editor" ? "editor" : "member");

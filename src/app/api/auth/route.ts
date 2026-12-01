@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabase } from "@/lib/supabase";
-import { SESSION_COOKIE, canEdit, getSessionUser, hashCode, setSessionCookie, toRole } from "@/lib/editor-auth";
+import { SESSION_COOKIE, canEdit, getSessionUser, setSessionCookie, toRole } from "@/lib/editor-auth";
 
 // 目前登入的帳號（前端用來同步登入狀態）
 export async function GET(req: NextRequest) {
@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
   const { data } = await getSupabase()
     .from("user_accounts")
     .select("id, name, role, status")
-    .eq("code_hash", hashCode(code))
+    .eq("code", code)
     .maybeSingle();
 
   if (!data) {

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabase } from "@/lib/supabase";
-import { hashCode } from "@/lib/editor-auth";
 import { CODE_RULE, validCode } from "@/lib/code-rule";
 
 // 註冊：名字＋自訂代碼，建立「待審核」帳號，管理員核准後才能登入
@@ -17,7 +16,7 @@ export async function POST(req: NextRequest) {
   }
   // 代碼就是登入憑證，必須唯一（資料庫 unique）；重複時不透露是誰在用
 
-  const { error } = await getSupabase().from("user_accounts").insert({ name, code_hash: hashCode(code) });
+  const { error } = await getSupabase().from("user_accounts").insert({ name, code });
   if (error) {
     const dup = error.code === "23505";
     return NextResponse.json(
