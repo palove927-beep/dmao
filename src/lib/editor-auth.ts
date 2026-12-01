@@ -56,7 +56,12 @@ function verifySession(token: string | undefined): string | null {
 
 // 目前登入的使用者；帳號被停用（不是 approved）就視為未登入
 export async function getSessionUser(req: NextRequest): Promise<SessionUser | null> {
-  const id = verifySession(req.cookies.get(SESSION_COOKIE)?.value);
+  return getUserBySessionToken(req.cookies.get(SESSION_COOKIE)?.value);
+}
+
+// 伺服器元件（layout、page）用：直接拿 cookie 值查使用者
+export async function getUserBySessionToken(token: string | undefined): Promise<SessionUser | null> {
+  const id = verifySession(token);
   if (!id) return null;
   const { data } = await getSupabase()
     .from("user_accounts")

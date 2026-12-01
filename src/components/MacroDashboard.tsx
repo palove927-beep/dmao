@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { GLOBAL_TABLE, MACRO_INSTRUMENTS, macroSignals, type MacroGroup, type MacroQuote, type TipBlock, SIGNAL_SOURCES, shortDate } from "@/lib/macro";
+import { MACRO_INSTRUMENTS, macroSignals, type MacroGroup, type MacroQuote, type TipBlock, SIGNAL_SOURCES, shortDate } from "@/lib/macro";
 
 type SignalLog = { date: string; signal_key: string; level: "alert" | "watch"; title: string; meaning: string };
 
@@ -66,34 +66,25 @@ function Help({ blocks, label }: { blocks: TipBlock[]; label: string }) {
   );
 }
 
-// 訊號檢查的「?」：整張 2-1M 速查表＋儀表板額外規則＋燈號說明
-const SIGNAL_TIP: TipBlock[] = [
-  GLOBAL_TABLE,
-  {
-    slide: "2-1B・2-1E・2-1K",
-    title: "儀表板另外檢查的規則",
-    table: {
-      head: ["規則", "原簡報說明"],
-      rows: [
-        ["費半跌破均線且長期向下", "半導體長循環可能轉空，電子股要更謹慎，台股指數也會連動"],
-        ["殖利率倒掛（2 年 > 10 年）", "若由衰退預期帶動、甚至出現 2 年期高於 10 年期的倒掛，可能為長循環的轉折訊號"],
-        ["櫃買／加權跌破兩年均線", "加權與櫃買要同時看，分歧是警訊；櫃買常會率先反應"],
-      ],
-    },
-  },
-  {
-    slide: "儀表板",
-    title: "燈號與判斷期間",
-    table: {
-      head: ["燈號", "意義"],
-      rows: [
-        ["🔴 紅", "課程寫出對台股的直接影響或行動：跟跌、外資賣壓、找買點"],
-        ["🟡 黃", "課程用「觀察」「可能」「警訊」描述的早期或間接徵兆：黃金急漲、油價急跌、費半跌破均線、殖利率倒掛、櫃買先跌破兩年線"],
-      ],
-    },
-    lines: ["判斷期間：「急跌／急漲」以約一個月（21 個交易日）的變化衡量；美元指數看點數，其餘看百分比。"],
-  },
-];
+
+export type MacroTips = { tips: Record<string, TipBlock[]>; signal: TipBlock[] };
+
+export function useMacroTips(): MacroTips | null {
+  const [tips, setTips] = useState<MacroTips | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const json = await (await fetch("/api/macro/tips")).json();
+        if (!cancelled && json.ok) setTips({ tips: json.tips, signal: json.signal });
+      } catch {
+        // 讀不到就不顯示「?」
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  return tips;
+}
 
 function Spark({ data, color }: { data: number[]; color: string }) {
   if (data.length < 2) return null;
@@ -115,6 +106,8 @@ export default function MacroDashboard() {
   const [log, setLog] = useState<SignalLog[]>([]);
   const [source, setSource] = useState<"supabase" | "yahoo" | null>(null);
   const [showAll, setShowAll] = useState(false);
+  // 「?」說明是課程原文，登入後才從伺服器取得（不打包進公開的 JS）
+  const tips = useMacroTips();
 
   useEffect(() => {
     let cancelled = false;
@@ -155,7 +148,7 @@ export default function MacroDashboard() {
 
       {data && (
         <div className="mdb-signals">
-          <div className="mdb-gtitle mdb-gtitle-help">非常態訊號檢查 <Help label="非常態訊號的判斷門檻" blocks={SIGNAL_TIP} /></div>
+          <div className="mdb-gtitle mdb-gtitle-help">非常態訊號檢查 {tips && <Help label="非常態訊號的判斷門檻" blocks={tips.signal} />}</div>
           {signals.length === 0 ? (
             <div className="mdb-ok">目前沒有觸發 2-1 速查表中的非常態門檻。</div>
           ) : (
@@ -196,7 +189,7 @@ export default function MacroDashboard() {
                   <div className="mdb-card-top">
                     <Link className="mdb-name" href={`/macro/${m.key}`} title={`前往 ${m.label} 走勢圖`}>{m.label}</Link>
                     {m.layer && <span className="mdb-layer">{m.layer}</span>}
-                    {m.tip && <Help label={m.label} blocks={m.tip} />}
+                    {tips?.tips[m.key] && <Help label={m.label} blocks={tips.tips[m.key]} />}
                   </div>
                   <div className="mdb-price">
                     {q?.price != null ? q.price.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }) : "-"}

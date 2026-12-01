@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { MACRO_INSTRUMENTS, shortDate, type MacroQuote, type TipBlock } from "@/lib/macro";
+import { useMacroTips } from "@/components/MacroDashboard";
 
 // /macro/[id] 走勢圖下方：這個項目相關的非常態規則（目前數值 vs 門檻）、訊號紀錄、課程看點
 
@@ -136,6 +137,7 @@ export default function MacroSignalPanel({ macroKey }: { macroKey: string }) {
   const [data, setData] = useState<Q | null>(null);
   const [log, setLog] = useState<SignalLog[]>([]);
   const [error, setError] = useState(false);
+  const tips = useMacroTips();
 
   useEffect(() => {
     let cancelled = false;
@@ -211,10 +213,10 @@ export default function MacroSignalPanel({ macroKey }: { macroKey: string }) {
         </>
       )}
 
-      {inst.tip && (
+      {tips?.tips[macroKey] && (
         <>
           <div className="msp-sub">課程看點</div>
-          <TipBlocks blocks={inst.tip} />
+          <TipBlocks blocks={tips.tips[macroKey]} />
         </>
       )}
     </div>

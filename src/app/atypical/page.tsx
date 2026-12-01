@@ -1,6 +1,8 @@
 import React from "react";
 import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
+import LoginRequired from "@/components/LoginRequired";
+import { currentUser } from "@/lib/session-server";
 
 // 非常態投資課程筆記（投資癮 WEALTHOLIC 課程投影片整理）。
 // 內文依原簡報文字整理（不含影片字幕），小標旁標示對應的投影片檔名（如 1-1A）。
@@ -181,7 +183,9 @@ const PARTS = [
   },
 ];
 
-export default function AtypicalPage() {
+export default async function AtypicalPage() {
+  // 課程原文：在 page 本身判斷登入（只靠 layout 的話，page 的內容仍會被產生並送出）
+  if (!(await currentUser())) return <LoginRequired title="非常態投資筆記" />;
   return (
     <div className="aty">
       {/* 用 dangerouslySetInnerHTML：直接放文字子節點時，SSR 會把選擇器裡的 > 轉義成 &gt; */}
