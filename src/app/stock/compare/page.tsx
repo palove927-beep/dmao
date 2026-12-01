@@ -12,7 +12,7 @@ import PageHeader from "@/components/PageHeader";
 import type { TrackQuote } from "@/app/api/track/route";
 
 // ─── 比較群組（localStorage，與 /track 的追蹤群組各自獨立）───
-// 頁面原本在 /compare，改名為 /groups；localStorage 的鍵名沿用舊名，已存的群組不受影響
+// 頁面原本在 /compare，現在放在 /stock/compare；localStorage 的鍵名沿用舊名，已存的群組不受影響
 // 群組為主的結構：每個群組各自持有一份股票清單，同一支股票可同時存在多個群組。
 type Stock = { ticker: string; name: string };
 type Group = { name: string; stocks: Stock[] };

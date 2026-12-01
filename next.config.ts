@@ -1,9 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // 原本的群組比較頁 /compare 改名為 /groups，舊網址與書籤自動轉過去
+  // 群組比較頁的舊網址（/compare、/groups）自動轉到 /stock/compare
   async redirects() {
-    return [{ source: "/compare", destination: "/groups", permanent: true }];
+    return [
+      { source: "/compare", destination: "/stock/compare", permanent: true },
+      { source: "/groups", destination: "/stock/compare", permanent: true },
+    ];
   },
   experimental: {
     serverActions: {

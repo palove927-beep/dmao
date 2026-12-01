@@ -1,4 +1,4 @@
-// 群組分享碼：/track 的追蹤群組與 /groups 的比較群組共用同一組編碼，
+// 群組分享碼：/track 的追蹤群組與 /stock/compare 的比較群組共用同一組編碼，
 // 兩邊的群組可以互相複製貼上（比價群組沒有張數/持倉，解碼時忽略即可）。
 
 export type ShareStock = { ticker: string; name: string; lots?: number };
