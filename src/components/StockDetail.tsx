@@ -360,7 +360,25 @@ export default function StockDetail({ ticker }: { ticker: string }) {
     run();
   }, [fetchData]);
 
-  const allPrices = data?.prices ?? [];
+  // 走勢圖最後一根跟著即時報價更新，否則盤中上方現價（每 30 秒更新）與 K 線最後一根
+  // （載入時抓一次）會對不上。只有確認最後一根是「今天」才改：即時報價的昨收
+  // 等於倒數第二根的收盤；最後一根若是昨天就不動，避免把今天的價格寫到昨天
+  const allPrices = useMemo(() => {
+    const base = data?.prices ?? [];
+    const live = quote?.price;
+    const y = quote?.yesterday;
+    if (base.length < 2 || live == null || y == null || y <= 0) return base;
+    const prev = base[base.length - 2].close;
+    if (Math.abs(prev - y) / y > 0.001) return base;
+    const last = base[base.length - 1];
+    const merged = {
+      ...last,
+      close: live,
+      ...(last.high != null ? { high: Math.max(last.high, live) } : {}),
+      ...(last.low != null ? { low: Math.min(last.low, live) } : {}),
+    };
+    return [...base.slice(0, -1), merged];
+  }, [data, quote]);
   const prices = filterByRange(allPrices, dateRange);
   const hasOhlc = prices.length > 0 && prices[0].open != null;
 
