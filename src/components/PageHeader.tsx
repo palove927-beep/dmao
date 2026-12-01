@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { House, ChevronDown, Plus, User } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { logout, useUser } from "@/lib/auth";
+import { ROLE_LABEL, hasRole, logout, useUser } from "@/lib/auth";
 import AccountPanel from "@/components/AccountPanel";
 import { MACRO_INSTRUMENTS } from "@/lib/macro";
 
@@ -37,7 +37,7 @@ const MAIN_NAV: NavItem[] = [
 const OTHER_PAGES = [
   { href: "/sectors", label: "26/08 族群熱度圖", source: "水溫表" },
   { href: "/pcb", label: "PCB 產業鏈", source: "產業鏈" },
-  { href: "/atypical", label: "非常態投資筆記", source: "課程筆記" },
+  { href: "/atypical", label: "非常態投資筆記", source: "課程筆記", minRole: "advanced" as const },
   { href: "/macro", label: "總經儀表板", source: "Yahoo Finance" },
 ];
 
@@ -96,7 +96,7 @@ function Divider() {
 }
 
 // 其他資料來源的頁面選單
-function OtherPagesMenu({ currentHref }: { currentHref: string }) {
+function OtherPagesMenu({ currentHref, user }: { currentHref: string; user: ReturnType<typeof useUser> }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -141,7 +141,7 @@ function OtherPagesMenu({ currentHref }: { currentHref: string }) {
             boxShadow: "0 8px 24px rgba(0,0,0,.12)", padding: 4, minWidth: 200,
           }}
         >
-          {OTHER_PAGES.map((p) => (
+          {OTHER_PAGES.filter((p) => !("minRole" in p) || !p.minRole || hasRole(user, p.minRole)).map((p) => (
             <Link
               key={p.href}
               role="menuitem"
@@ -179,7 +179,7 @@ export default function PageHeader({
 }) {
   const pathname = usePathname() ?? "";
   const user = useUser();
-  const editor = !!user && (user.role === "editor" || user.role === "admin");
+  const editor = hasRole(user, "editor");
   const other = OTHER_PAGES.find(
     (p) => pathname === p.href || pathname.startsWith(`${p.href}/`)
   );
@@ -249,7 +249,7 @@ export default function PageHeader({
                 <Divider />
                 {visible.filter((i) => i.tier === 2).map(renderPill)}
                 <Divider />
-                <OtherPagesMenu currentHref={active} />
+                <OtherPagesMenu currentHref={active} user={user} />
               </>
             )}
           </>
@@ -275,7 +275,7 @@ function AccountBadge({ user }: { user: ReturnType<typeof useUser> }) {
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
   }, [open]);
 
-  const roleLabel = user?.role === "admin" ? "管理員" : user?.role === "editor" ? "編輯者" : "一般帳號";
+  const roleLabel = user ? ROLE_LABEL[user.role] ?? "一般" : "";
   return (
     <div ref={ref} style={{ position: "relative" }}>
       <button

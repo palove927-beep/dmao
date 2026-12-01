@@ -48,7 +48,7 @@ export async function PATCH(req: NextRequest) {
     if (status === "approved") patch.approved_at = new Date().toISOString();
   }
   if (role !== undefined) {
-    if (!["member", "editor", "admin"].includes(role)) return NextResponse.json({ ok: false, error: "role 不正確" }, { status: 400 });
+    if (!["member", "advanced", "editor", "admin"].includes(role)) return NextResponse.json({ ok: false, error: "role 不正確" }, { status: 400 });
     patch.role = role;
   }
   const { error } = await getSupabase().from("user_accounts").update(patch).eq("id", id);

@@ -5,7 +5,11 @@ import { useEffect, useSyncExternalStore } from "react";
 // v1：帳號制（名字＋代碼，管理員審核）。舊版只記「是否為編輯者」的 dmao_editor_v2 不再使用。
 const STORAGE_KEY = "dmao_user_v1";
 
-export type Role = "member" | "editor" | "admin";
+export type Role = "member" | "advanced" | "editor" | "admin";
+
+const ROLE_RANK: Record<Role, number> = { member: 0, advanced: 1, editor: 2, admin: 3 };
+export const hasRole = (u: AuthUser | null, min: Role) => !!u && (ROLE_RANK[u.role] ?? 0) >= ROLE_RANK[min];
+export const ROLE_LABEL: Record<Role, string> = { member: "一般", advanced: "進階", editor: "編輯者", admin: "管理員" };
 export type AuthUser = { id: string; name: string; role: Role };
 
 const AUTH_EVENT = "dmao_auth_change";
@@ -55,7 +59,7 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-const canEdit = (u: AuthUser | null) => !!u && (u.role === "editor" || u.role === "admin");
+const canEdit = (u: AuthUser | null) => hasRole(u, "editor");
 
 export function isEditor(): boolean {
   return canEdit(snapshot());

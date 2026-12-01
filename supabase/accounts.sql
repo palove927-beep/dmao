@@ -7,7 +7,7 @@ create table if not exists user_accounts (
   name text not null,
   code text not null unique,               -- 登入代碼（直接存代碼）
   status text not null default 'pending',  -- pending 待審核／approved 已核准／rejected 已拒絕
-  role text not null default 'member',     -- member 一般／editor 可編輯文章與標記／admin 管理員（可審核帳號）
+  role text not null default 'member',     -- member 一般／advanced 進階（可看課程內容）／editor 可編輯文章與標記／admin 管理員
   created_at timestamptz default now(),
   approved_at timestamptz,
   last_login_at timestamptz

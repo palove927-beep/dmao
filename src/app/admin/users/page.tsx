@@ -7,7 +7,7 @@ import { useUser } from "@/lib/auth";
 
 // 帳號審核（僅管理員）：核准／拒絕申請、設定編輯權限、刪除帳號
 type Row = {
-  id: string; name: string; status: "pending" | "approved" | "rejected"; role: "member" | "editor" | "admin";
+  id: string; name: string; status: "pending" | "approved" | "rejected"; role: "member" | "advanced" | "editor" | "admin";
   created_at: string; approved_at: string | null; last_login_at: string | null;
 };
 
@@ -66,7 +66,7 @@ export default function AdminUsersPage() {
       <h1 style={{ fontSize: 22, color: "#1e3a5f", margin: "8px 0 4px" }}>帳號審核</h1>
       <p style={{ fontSize: 13, color: "#6b7280", margin: "0 0 14px" }}>
         {rows ? `共 ${rows.length} 個帳號，${pending} 個待審核。` : "載入中…"}
-        核准後，對方輸入自己的代碼即可登入。權限：編輯者可貼上文章、編輯標記；管理員另可審核帳號。
+        核准後，對方輸入自己的代碼即可登入。權限由低到高：一般；進階可看投資癮課程內容；編輯者另可貼上文章、編輯標記；管理員另可審核帳號。
       </p>
       {error && <p style={{ color: "#991b1b" }}>{error}</p>}
       <div style={{ overflowX: "auto", border: "1px solid #e5e7eb", borderRadius: 10 }}>
@@ -105,6 +105,7 @@ export default function AdminUsersPage() {
                     style={{ fontSize: 13, padding: "2px 6px", borderRadius: 6, border: "1px solid #d1d5db" }}
                   >
                     <option value="member">一般</option>
+                    <option value="advanced">進階</option>
                     <option value="editor">編輯者</option>
                     <option value="admin">管理員</option>
                   </select>

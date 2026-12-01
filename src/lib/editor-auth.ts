@@ -12,7 +12,11 @@ import { getSupabase } from "@/lib/supabase";
 export const SESSION_COOKIE = "dmao_session";
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 365; // 一年
 
-export type Role = "member" | "editor" | "admin";
+export type Role = "member" | "advanced" | "editor" | "admin";
+
+// 權限由低到高：一般 → 進階（可看投資癮課程內容）→ 編輯者（另可編輯文章與標記）→ 管理員（另可審核帳號）
+const ROLE_RANK: Record<Role, number> = { member: 0, advanced: 1, editor: 2, admin: 3 };
+export const hasRole = (u: { role: Role } | null, min: Role) => !!u && ROLE_RANK[u.role] >= ROLE_RANK[min];
 export type SessionUser = { id: string; name: string; role: Role };
 
 // 簽章金鑰（session cookie 用）：優先用 EDITOR_SECRET，未設定就借用同樣只存在伺服器端的 service role key。
@@ -31,7 +35,8 @@ function safeEqual(a: string, b: string): boolean {
   return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
 }
 
-export const toRole = (r: unknown): Role => (r === "admin" ? "admin" : r === "editor" ? "editor" : "member");
+export const toRole = (r: unknown): Role =>
+  r === "admin" || r === "editor" || r === "advanced" ? r : "member";
 
 // session：`<userId>.<到期秒數>.<簽章>`
 export function issueSession(userId: string): string {
@@ -67,7 +72,9 @@ export async function getUserBySessionToken(token: string | undefined): Promise<
   return { id: data.id, name: data.name, role: toRole(data.role) };
 }
 
-export const canEdit = (u: SessionUser | null) => !!u && (u.role === "editor" || u.role === "admin");
+export const canEdit = (u: SessionUser | null) => hasRole(u, "editor");
+// 投資癮（WEALTHOLIC）課程內容：進階以上
+export const canSeeCourse = (u: SessionUser | null) => hasRole(u, "advanced");
 
 // 寫入類 API（文章、標記、上傳）開頭呼叫：沒有編輯權限回 401，有的話回 null
 export async function requireEditor(req: NextRequest): Promise<NextResponse | null> {
