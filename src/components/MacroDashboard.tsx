@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { GLOBAL_TABLE, MACRO_INSTRUMENTS, macroSignals, vixZone, type MacroGroup, type MacroQuote, type TipBlock, SIGNAL_SOURCES, shortDate } from "@/lib/macro";
+import { GLOBAL_TABLE, MACRO_INSTRUMENTS, macroSignals, type MacroGroup, type MacroQuote, type TipBlock, SIGNAL_SOURCES, shortDate } from "@/lib/macro";
 
 type SignalLog = { date: string; signal_key: string; level: "alert" | "watch"; title: string; meaning: string };
 
@@ -137,8 +137,6 @@ export default function MacroDashboard() {
   }, []);
 
   const signals = data ? macroSignals(data) : [];
-  const vix = data?.vix?.price ?? null;
-  const zone = vixZone(vix);
   const y10 = data?.us10y?.price ?? null;
   const y2 = data?.ust2y?.price ?? null;
 
@@ -152,13 +150,6 @@ export default function MacroDashboard() {
             {updatedAt ? `更新於 ${new Date(updatedAt).toLocaleString("zh-TW")}・每 5 分鐘自動更新` : error ? "讀取失敗" : "載入中…"}
           </div>
         </div>
-        {zone && (
-          <div className="mdb-vix" style={{ borderColor: zone.color }}>
-            <span className="mdb-dot" style={{ background: zone.color }} />
-            VIX {vix!.toFixed(2)}・{zone.label}
-            <div className="mdb-vix-sub">{zone.meaning}</div>
-          </div>
-        )}
       </div>
 
       {data && (
@@ -276,8 +267,6 @@ const CSS = `
 .mdb-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
 .mdb-title { font-weight:800; color:#1e3a5f; font-size:16px; }
 .mdb-sub { font-size:12px; color:#6b7280; }
-.mdb-vix { border:2px solid; border-radius:10px; padding:6px 12px; font-weight:700; font-size:14px; background:#fff; }
-.mdb-vix-sub { font-weight:400; font-size:12px; color:#4b5563; }
 .mdb-dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
 .mdb-gtitle { font-size:13px; font-weight:700; color:#1e3a5f; margin:14px 0 8px; }
 .mdb-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:10px; }
