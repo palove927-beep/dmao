@@ -79,7 +79,18 @@ export default function AdminUsersPage() {
           <tbody>
             {rows?.map((r) => (
               <tr key={r.id} style={{ borderTop: "1px solid #f1f5f9" }}>
-                <td style={{ padding: "8px 12px", fontWeight: 600 }}>{r.name}</td>
+                <td style={{ padding: "8px 12px", fontWeight: 600 }}>
+                  <button
+                    title="點一下改名字"
+                    onClick={() => {
+                      const n = prompt("新的名字（1～30 字）", r.name);
+                      if (n && n.trim() && n.trim() !== r.name) void patch(r.id, { name: n.trim() });
+                    }}
+                    style={{ font: "inherit", fontWeight: 600, background: "none", border: "none", padding: 0, cursor: "pointer", color: "#111827" }}
+                  >
+                    {r.name} <span style={{ fontSize: 11, color: "#9ca3af" }}>✎</span>
+                  </button>
+                </td>
                 <td style={{ padding: "8px 12px" }}>
                   <span style={{ fontSize: 12, fontWeight: 700, borderRadius: 999, padding: "1px 9px", background: STATUS_BG[r.status], color: STATUS_COLOR[r.status] }}>
                     {STATUS_LABEL[r.status]}

@@ -28,10 +28,18 @@ export async function GET(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const denied = await requireAdmin(req);
   if (denied) return denied;
-  const { id, status, role } = await req.json().catch(() => ({}));
+  const { id, status, role, name } = await req.json().catch(() => ({}));
   if (typeof id !== "string") return NextResponse.json({ ok: false, error: "缺少 id" }, { status: 400 });
-  if (await isSelf(req, id)) return NextResponse.json({ ok: false, error: "不能變更自己的帳號" }, { status: 400 });
+  // 自己的帳號只能改名字，不能停用或改權限
+  if ((status !== undefined || role !== undefined) && (await isSelf(req, id))) {
+    return NextResponse.json({ ok: false, error: "不能變更自己的狀態或權限" }, { status: 400 });
+  }
   const patch: Record<string, unknown> = {};
+  if (name !== undefined) {
+    const n = typeof name === "string" ? name.trim() : "";
+    if (!n || n.length > 30) return NextResponse.json({ ok: false, error: "名字需為 1～30 字" }, { status: 400 });
+    patch.name = n;
+  }
   if (status !== undefined) {
     if (!["pending", "approved", "rejected"].includes(status)) {
       return NextResponse.json({ ok: false, error: "status 不正確" }, { status: 400 });

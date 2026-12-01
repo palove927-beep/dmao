@@ -7,7 +7,7 @@ import { hashCode } from "@/lib/editor-auth";
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const code = typeof body.code === "string" ? body.code.trim() : "";
-  const name = typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 30) : "管理員";
+  const name = typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 30) : "Admin";
   if (!code) return NextResponse.json({ ok: false, error: "請提供代碼" }, { status: 400 });
 
   const sb = getSupabase();
