@@ -527,7 +527,6 @@ export default function StockDetail({ ticker }: { ticker: string }) {
           <>
             {findMacro(ticker) && (
               <div style={{ display: "flex", gap: 16, marginBottom: 8, fontSize: 13 }}>
-                <Link href="/macro" style={{ color: "#1a56db", textDecoration: "none" }}>← 總經儀表板</Link>
                 <Link href={`/macro/compare?a=${findMacro(ticker)!.key}&b=${findMacro(ticker)!.key === "twii" ? "twoii" : "twii"}`} style={{ color: "#1a56db", textDecoration: "none" }}>
                   疊圖比較 →
                 </Link>

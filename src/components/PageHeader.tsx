@@ -7,6 +7,7 @@ import { House, ChevronDown, Plus } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useIsEditor } from "@/lib/auth";
+import { MACRO_INSTRUMENTS } from "@/lib/macro";
 
 // 全站共用的頁首：左邊首頁、中間標題、右邊導覽列與各頁自己的按鈕。
 //
@@ -38,6 +39,22 @@ const OTHER_PAGES = [
   { href: "/atypical", label: "非常態投資筆記", source: "課程筆記" },
   { href: "/macro", label: "總經儀表板", source: "Yahoo Finance" },
 ];
+
+// 其他資料頁的第二層名稱：/macro/compare、/macro/sox…
+const SUB_PAGE_LABELS: Record<string, string> = { "/macro/compare": "疊圖比較" };
+
+function breadcrumbs(pathname: string, other: { href: string; label: string }) {
+  const out = [{ href: other.href, label: other.label }];
+  if (pathname !== other.href && pathname.startsWith(`${other.href}/`)) {
+    const seg = pathname.slice(other.href.length + 1).split("/")[0];
+    const label =
+      SUB_PAGE_LABELS[`${other.href}/${seg}`] ??
+      (other.href === "/macro" ? MACRO_INSTRUMENTS.find((m) => m.key === seg.toLowerCase())?.label : undefined) ??
+      decodeURIComponent(seg);
+    out.push({ href: `${other.href}/${seg}`, label });
+  }
+  return out;
+}
 
 // 第一段用主色，第二段刻意調淡，視覺上就分得出親疏
 const TIER_COLOR: Record<Tier, string> = { 1: "#1a56db", 2: "#64748b" };
@@ -165,6 +182,7 @@ export default function PageHeader({
     (p) => pathname === p.href || pathname.startsWith(`${p.href}/`)
   );
   const active = activeHref(pathname);
+  const crumbs = other ? breadcrumbs(pathname, other) : [];
 
   const visible = MAIN_NAV.filter((item) => !item.editorOnly || editor);
   const renderPill = (item: NavItem) => {
@@ -191,30 +209,36 @@ export default function PageHeader({
       display: "flex", alignItems: "center", justifyContent: "space-between",
       gap: 10, flexWrap: "wrap", margin: "16px 0 20px",
     }}>
-      <Link
-        href="/"
-        title="首頁"
-        style={{ color: "#1a56db", textDecoration: "none", display: "flex", alignItems: "center" }}
-      >
-        <House size={20} strokeWidth={1.75} />
-      </Link>
+      <nav aria-label="麵包屑" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
+        <Link
+          href="/"
+          title="首頁"
+          style={{ color: "#1a56db", textDecoration: "none", display: "flex", alignItems: "center" }}
+        >
+          <House size={20} strokeWidth={1.75} />
+        </Link>
+        {/* 其他資料的頁面用麵包屑：首頁 › 總經儀表板 › 疊圖比較；最後一層是目前頁面，前面各層可點 */}
+        {crumbs.map((c, i) => (
+          <span key={c.href} style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <span style={{ color: "#9ca3af" }}>›</span>
+            {i < crumbs.length - 1 ? (
+              <Link href={c.href} style={{ fontSize: 15, color: "#1a56db", textDecoration: "none" }}>{c.label}</Link>
+            ) : (
+              <span style={{ fontSize: 15, fontWeight: "bold", color: "#222" }} aria-current="page">{c.label}</span>
+            )}
+          </span>
+        ))}
+        {other && <span style={sourceTagStyle}>{other.source}</span>}
+      </nav>
 
       <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        {other && (
-          <>
-            <span style={{ fontSize: 15, fontWeight: "bold", color: "#222" }}>{other.label}</span>
-            <span style={sourceTagStyle}>{other.source}</span>
-          </>
-        )}
         {subtitle !== undefined && subtitle !== null && subtitle !== "" && (
           <span style={{ fontSize: 13, color: "#999" }}>{subtitle}</span>
         )}
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        {other ? (
-          <Link href="/stock" style={crossLinkStyle}>← 報價</Link>
-        ) : (
+        {other ? null : (
           <>
             {visible.filter((i) => i.tier === 1).map(renderPill)}
             <Divider />

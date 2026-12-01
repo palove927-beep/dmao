@@ -108,7 +108,6 @@ function ComparePage() {
   return (
     <div style={{ maxWidth: 1000, margin: "0 auto", padding: "20px 16px 60px", fontFamily: "sans-serif", background: "#fff", color: "#1f2937", minHeight: "100vh" }}>
       <PageHeader />
-      <Link href="/macro" style={{ fontSize: 13, color: "#1a56db", textDecoration: "none" }}>← 總經儀表板</Link>
       <h1 style={{ fontSize: 22, margin: "8px 0 12px", color: "#1e3a5f" }}>疊圖比較</h1>
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginBottom: 10 }}>
