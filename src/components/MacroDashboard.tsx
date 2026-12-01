@@ -149,6 +149,7 @@ export default function MacroDashboard() {
           <div className="mdb-sub">
             {updatedAt ? `更新於 ${new Date(updatedAt).toLocaleString("zh-TW")}・每 5 分鐘自動更新` : error ? "讀取失敗" : "載入中…"}
           </div>
+        <Link href="/macro/compare" className="mdb-cmp">疊圖比較 →</Link>
         </div>
       </div>
 
@@ -265,6 +266,9 @@ export default function MacroDashboard() {
 const CSS = `
 .mdb { border:1px solid #dbeafe; background:linear-gradient(180deg,#f8fbff,#fff); border-radius:12px; padding:16px; margin:6px 0 20px; }
 .mdb-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+.mdb-cmp { font-size:13px; font-weight:600; color:#1a56db; text-decoration:none; border:1px solid #bfdbfe;
+  background:#eff6ff; border-radius:8px; padding:6px 12px; white-space:nowrap; }
+.mdb-cmp:hover { background:#dbeafe; }
 .mdb-title { font-weight:800; color:#1e3a5f; font-size:16px; }
 .mdb-sub { font-size:12px; color:#6b7280; }
 .mdb-dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
