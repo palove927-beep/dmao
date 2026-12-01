@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
+import { Layers } from "lucide-react";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import { annotationKeywords, renderParagraph } from "@/lib/highlight";
@@ -525,14 +526,7 @@ export default function StockDetail({ ticker }: { ticker: string }) {
           </div>
         ) : data && (
           <>
-            {findMacro(ticker) && (
-              <div style={{ display: "flex", gap: 16, marginBottom: 8, fontSize: 13 }}>
-                <Link href={`/macro/compare?a=${findMacro(ticker)!.key}&b=${findMacro(ticker)!.key === "twii" ? "twoii" : "twii"}`} style={{ color: "#1a56db", textDecoration: "none" }}>
-                  疊圖比較 →
-                </Link>
-              </div>
-            )}
-            <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <h1 style={{ fontSize: 26, fontWeight: "bold", margin: 0 }}>
                 {data.name === ticker ? stockNameOr(ticker) : data.name}
               </h1>
@@ -551,6 +545,23 @@ export default function StockDetail({ ticker }: { ticker: string }) {
                 </a>
                 )}
               </span>
+              {/* 總經項目：標題列最右邊放「疊圖比較」，帶入目前項目 */}
+              {findMacro(ticker) && (
+                <Link
+                  href={`/macro/compare?a=${findMacro(ticker)!.key}&b=${findMacro(ticker)!.key === "twii" ? "twoii" : "twii"}`}
+                  className="sd-cmp"
+                  title={`把${findMacro(ticker)!.label}跟其他項目疊在同一張圖比較`}
+                >
+                  <Layers size={15} strokeWidth={2} />
+                  疊圖比較
+                </Link>
+              )}
+              <style dangerouslySetInnerHTML={{ __html: `
+                .sd-cmp { margin-left:auto; display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600;
+                  color:#1a56db; background:#eff6ff; border:1px solid #bfdbfe; border-radius:999px; padding:5px 12px;
+                  text-decoration:none; white-space:nowrap; transition:background .15s, color .15s; }
+                .sd-cmp:hover { background:#1a56db; color:#fff; border-color:#1a56db; }
+              ` }} />
             </div>
 
             {(latest != null || quote?.price != null) && (
