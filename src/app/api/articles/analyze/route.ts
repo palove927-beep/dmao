@@ -98,7 +98,7 @@ function escapeRegex(s: string): string {
 }
 
 export async function POST(req: NextRequest) {
-  const denied = requireEditor(req);
+  const denied = await requireEditor(req);
   if (denied) return denied;
 
   try {

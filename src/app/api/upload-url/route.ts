@@ -5,7 +5,7 @@ import crypto from "crypto";
 import { requireEditor } from "@/lib/editor-auth";
 
 export async function POST(req: NextRequest) {
-  const denied = requireEditor(req);
+  const denied = await requireEditor(req);
   if (denied) return denied;
 
   try {

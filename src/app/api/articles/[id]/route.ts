@@ -30,7 +30,7 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const denied = requireEditor(req);
+  const denied = await requireEditor(req);
   if (denied) return denied;
 
   const { id } = await params;

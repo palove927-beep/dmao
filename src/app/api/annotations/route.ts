@@ -9,7 +9,7 @@ const aliasMap = new Map<string, string[]>(
 );
 
 export async function POST(req: NextRequest) {
-  const denied = requireEditor(req);
+  const denied = await requireEditor(req);
   if (denied) return denied;
 
   try {
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const denied = requireEditor(req);
+  const denied = await requireEditor(req);
   if (denied) return denied;
 
   const annId = req.nextUrl.searchParams.get("id");

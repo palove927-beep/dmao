@@ -9,6 +9,9 @@ import {
 import { scanStocks } from "@/lib/stock-lookup";
 import { encodeGroup, decodeGroup } from "@/lib/group-share";
 import PageHeader from "@/components/PageHeader";
+import AccountPanel from "@/components/AccountPanel";
+import { useUser } from "@/lib/auth";
+import { useListSync } from "@/lib/list-sync";
 import type { TrackQuote } from "@/app/api/track/route";
 
 // ─── 比較群組（localStorage，與 /track 的追蹤群組各自獨立）───
@@ -254,7 +257,7 @@ function ChartTooltip({ active, payload, label }: any) {
 
 type SortKey = "pct" | "amplitude" | "lastPrice" | "ticker";
 
-export default function ComparePage() {
+function ComparePageContent() {
   const [groupsData, setGroupsData] = useState<Group[] | null>(null);
   const [activeGroup, setActiveGroup] = useState<string>("");
 
@@ -1382,4 +1385,19 @@ export default function ComparePage() {
       )}
     </div>
   );
+}
+
+// 需要登入才能使用；清單存在帳號（Supabase user_lists），本機 localStorage 當快取
+export default function ComparePage() {
+  const user = useUser();
+  useListSync("compare", STORAGE_KEY, user);
+  if (!user) {
+    return (
+      <div style={{ maxWidth: 1000, margin: "0 auto", padding: "20px 16px", fontFamily: "sans-serif", minHeight: "100vh" }}>
+        <PageHeader />
+        <AccountPanel title="群組比較需要登入" note="登入後，群組比較會存在你的帳號，換裝置也看得到。第一次登入時，這台電腦上原有的資料會自動匯入。" />
+      </div>
+    );
+  }
+  return <ComparePageContent />;
 }

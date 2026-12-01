@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { House, ChevronDown, Plus } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { useIsEditor } from "@/lib/auth";
+import { logout, useUser } from "@/lib/auth";
 import { MACRO_INSTRUMENTS } from "@/lib/macro";
 
 // 全站共用的頁首：左邊首頁、中間標題、右邊導覽列與各頁自己的按鈕。
@@ -177,7 +177,8 @@ export default function PageHeader({
   actions?: ReactNode;
 }) {
   const pathname = usePathname() ?? "";
-  const editor = useIsEditor();
+  const user = useUser();
+  const editor = !!user && (user.role === "editor" || user.role === "admin");
   const other = OTHER_PAGES.find(
     (p) => pathname === p.href || pathname.startsWith(`${p.href}/`)
   );
@@ -248,7 +249,31 @@ export default function PageHeader({
           </>
         )}
         {actions}
+        <AccountBadge user={user} />
       </div>
     </div>
+  );
+}
+
+// 右上角帳號：未登入顯示「登入」；登入後顯示名字，管理員多一個「帳號審核」
+function AccountBadge({ user }: { user: ReturnType<typeof useUser> }) {
+  const linkStyle = { fontSize: 13, color: "#1a56db", textDecoration: "none", whiteSpace: "nowrap" as const };
+  if (!user) return <Link href="/login" style={linkStyle}>登入</Link>;
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 10, fontSize: 13, color: "#374151", whiteSpace: "nowrap" }}>
+      <span title={user.role === "admin" ? "管理員" : user.role === "editor" ? "編輯者" : "一般帳號"}>
+        {user.name}
+        {user.role !== "member" && (
+          <span style={{ marginLeft: 4, fontSize: 11, color: "#6b7280" }}>（{user.role === "admin" ? "管理員" : "編輯者"}）</span>
+        )}
+      </span>
+      {user.role === "admin" && <Link href="/admin/users" style={linkStyle}>帳號審核</Link>}
+      <button
+        onClick={logout}
+        style={{ fontSize: 13, color: "#6b7280", background: "none", border: "none", cursor: "pointer", padding: 0 }}
+      >
+        登出
+      </button>
+    </span>
   );
 }
