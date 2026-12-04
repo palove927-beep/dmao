@@ -67,6 +67,8 @@ export default function StockPage() {
   const [expandedTicker, setExpandedTicker] = useState<string | null>(null);
   const [loadingAnnotations, setLoadingAnnotations] = useState<string | null>(null);
   const [timeRange, setTimeRange] = useState<TimeRange>("1m");
+  // 大盤（加權指數）即時漲跌幅，跟個股報價一起更新
+  const [market, setMarket] = useState<{ price: number | null; changePercent: number | null } | null>(null);
 
   const fetchAnnotationCounts = useCallback(async (range: TimeRange) => {
     try {
@@ -103,7 +105,18 @@ export default function StockPage() {
     }
   }, []);
 
+  const fetchMarket = useCallback(async () => {
+    try {
+      const json = await (await fetch("/api/us-quote?ticker=macro-twii")).json();
+      const q = json.ok ? json.data["macro-twii"] : null;
+      if (q) setMarket({ price: q.price, changePercent: q.changePercent });
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const fetchPrices = useCallback(async () => {
+    void fetchMarket();
     try {
       const res = await fetch("/api/stock");
       const json = await res.json();
@@ -116,7 +129,7 @@ export default function StockPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchMarket]);
 
   // 首次載入的四組資料各自獨立，平行發出即可。setState 都在 await 之後，
   // 包一層本地 async 才看得出這是非同步工作、不是同步在 effect 裡改狀態。
@@ -258,7 +271,7 @@ export default function StockPage() {
       />
 
 
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16, fontSize: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16, fontSize: 14, flexWrap: "wrap" }}>
         <span style={{ color: "#666" }}>標記區間：</span>
         {timeRanges.map((r) => (
           <button
@@ -278,6 +291,49 @@ export default function StockPage() {
             {r.label}
           </button>
         ))}
+        {(() => {
+          // 本頁所有個股（同一檔出現在多個群組只算一次）的漲跌幅簡單平均與漲跌家數
+          const seen = new Set<string>();
+          let up = 0, down = 0, n = 0, sum = 0;
+          for (const cat of categories) for (const st of cat.stocks) {
+            if (seen.has(st.ticker)) continue;
+            seen.add(st.ticker);
+            const cp = prices[st.ticker]?.changePercent;
+            if (cp == null) continue;
+            n++; sum += cp;
+            if (cp > 0) up++; else if (cp < 0) down++;
+          }
+          const avg = n > 0 ? sum / n : null;
+          const mp = market?.changePercent ?? null;
+          const pct = (v: number | null) => (
+            <b style={{ color: v == null ? "#9ca3af" : v > 0 ? "#dc2626" : v < 0 ? "#15803d" : "#6b7280" }}>
+              {v == null ? "-" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`}
+            </b>
+          );
+          const box: React.CSSProperties = {
+            display: "inline-flex", alignItems: "baseline", gap: 6, padding: "4px 12px",
+            border: "1px solid #e5e7eb", borderRadius: 8, background: "#f9fafb", whiteSpace: "nowrap",
+          };
+          return (
+            <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap", fontVariantNumeric: "tabular-nums" }}>
+              <span style={box} title="加權指數即時漲跌幅（證交所）">
+                <span style={{ color: "#666" }}>大盤</span>
+                {market?.price != null && <span style={{ color: "#374151" }}>{market.price.toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>}
+                {pct(mp)}
+              </span>
+              <span style={box} title={`本頁 ${n} 檔有報價個股的漲跌幅簡單平均（重複的個股只算一次）`}>
+                <span style={{ color: "#666" }}>本頁平均</span>
+                {pct(avg)}
+                {n > 0 && (
+                  <span style={{ fontSize: 12, display: "inline-flex", gap: 6 }}>
+                    <span style={{ color: "#dc2626" }}>▲{up}</span>
+                    <span style={{ color: "#15803d" }}>▼{down}</span>
+                  </span>
+                )}
+              </span>
+            </div>
+          );
+        })()}
       </div>
 
       <div style={{ overflowX: "auto" }}>
