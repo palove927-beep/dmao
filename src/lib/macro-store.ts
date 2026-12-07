@@ -438,10 +438,12 @@ export async function deleteNsf(date: string) {
   if (error) throw new Error(error.message);
 }
 
-// ── ③ 壓力：大盤融資維持率、④ 情緒：跌停家數（證交所上市，每日收盤後） ──
-// 融資維持率 = Σ（各股融資今日餘額張數 × 1000 × 收盤價）÷ 融資金額今日餘額 × 100%
-// 跟媒體或券商公布的數字會有幾個百分點的差距（各家算法、是否含上櫃不同），看的是層級與方向
-export const CHIP_KEYS = { ratio: "tw_margin_ratio", amount: "tw_margin_amt", down: "tw_limit_down", up: "tw_limit_up" } as const;
+// ── ③ 壓力：大盤融資維持率、④ 情緒：跌停家數（上市＋上櫃，每日收盤後） ──
+// 融資維持率 = Σ（個股融資今日餘額張數 × 1000 × 收盤價）÷（上市＋上櫃融資金額）× 100%
+// 分子只算個股、不算 ETF（代號 00 開頭），分母是全部融資金額：這樣算出來與課程（2025/4/8 126%、4/9 122%）
+// 及媒體常引用的數字一致（自算 127.6%、121.8%）
+// 2026-12 起改為上市＋上櫃，換新的 key，避免跟只算上市的舊紀錄混在一起
+export const CHIP_KEYS = { ratio: "mkt_margin_ratio", amount: "mkt_margin_amt", down: "mkt_limit_down", up: "mkt_limit_up" } as const;
 
 const num = (s: unknown) => {
   const v = Number(String(s ?? "").replace(/,/g, ""));
@@ -449,50 +451,101 @@ const num = (s: unknown) => {
 };
 // "715(0)" → 0（括號內是漲停／跌停）
 const paren = (s: unknown) => num(/\(([\d,]+)\)/.exec(String(s ?? ""))?.[1]);
+const isEtfCode = (code: string) => code.startsWith("00");
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-type TwseTable = { title?: string; fields?: string[]; data?: unknown[][] };
+type ExTable = { title?: string; fields?: string[]; data?: unknown[][]; summary?: unknown[][] };
 
-async function twseJson(url: string): Promise<{ stat?: string; tables?: TwseTable[] } | null> {
+async function exJson(url: string): Promise<{ stat?: string; tables?: ExTable[] } | null> {
   const res = await fetch(url, { headers: UA, cache: "no-store", signal: AbortSignal.timeout(15000) });
   if (!res.ok) return null;
   // 被證交所限流時回 HTML
   return res.json().catch(() => null);
 }
 
-// 某一天（YYYY-MM-DD）的上市融資維持率與漲跌停家數；那天沒開盤或資料還沒出來回傳 null
-export async function fetchTwseChips(date: string): Promise<ChipDay | null> {
-  const d = date.replace(/-/g, "");
-  const m = await twseJson(`https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date=${d}&selectType=ALL&response=json`);
+type MarketPart = { value: number; amount: number; down: number | null; up: number | null };
+
+// 上市：融資（MI_MARGN）＋個股收盤與漲跌停家數（MI_INDEX）
+async function twsePart(d: string): Promise<MarketPart | null> {
+  const m = await exJson(`https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date=${d}&selectType=ALL&response=json`);
   const mt = m?.tables?.filter((t) => t.data?.length) ?? [];
   if (mt.length < 2) return null;
-  // 第一張表：融資(交易單位)、融券、融資金額(仟元)；欄位最後一個是今日餘額
+  // 第一張表：融資(交易單位)、融券、融資金額(仟元)；最後一欄是今日餘額
   const amtRow = mt[0].data!.find((r) => String(r[0]).includes("融資金額"));
   const amount = amtRow ? num(amtRow[amtRow.length - 1]) : null;
   const per = mt[1];
   const bi = per.fields?.indexOf("今日餘額") ?? -1;
   if (amount == null || amount <= 0 || bi < 0) return null;
 
-  await new Promise((r) => setTimeout(r, 1500)); // 證交所連續請求太快會封鎖
-  const p = await twseJson(`https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=${d}&type=ALLBUT0999&response=json`);
+  await pause(1500); // 證交所連續請求太快會封鎖
+  const p = await exJson(`https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=${d}&type=ALLBUT0999&response=json`);
   const pt = p?.tables?.find((t) => t.fields?.includes("證券代號") && t.fields?.includes("收盤價"));
   if (!pt) return null;
   const ci = pt.fields!.indexOf("收盤價");
   const close = new Map(pt.data!.map((r) => [String(r[0]).trim(), num(r[ci])]));
   let value = 0;
   for (const r of per.data!) {
-    const c = close.get(String(r[0]).trim()), lots = num(r[bi]);
-    if (c && lots) value += lots * 1000 * c;
+    const code = String(r[0]).trim();
+    const c = close.get(code), lots = num(r[bi]);
+    if (c && lots && !isEtfCode(code)) value += lots * 1000 * c;
   }
   // 漲跌證券數合計：取「股票」欄（整體市場含權證）
   const lim = p!.tables!.find((t) => t.title?.includes("漲跌證券數合計"));
   const si = lim?.fields?.indexOf("股票") ?? -1;
   const row = (k: string) => lim?.data?.find((r) => String(r[0]).startsWith(k));
   return {
+    value, amount: amount * 1000,
+    down: si >= 0 ? paren(row("下跌")?.[si]) : null,
+    up: si >= 0 ? paren(row("上漲")?.[si]) : null,
+  };
+}
+
+// 上櫃：融資餘額、個股收盤、當日彙總（漲跌停家數）
+async function tpexPart(date: string): Promise<MarketPart | null> {
+  const q = encodeURIComponent(date.replace(/-/g, "/"));
+  const base = "https://www.tpex.org.tw/www/zh-tw";
+  const m = await exJson(`${base}/margin/balance?date=${q}&response=json`);
+  const mt = m?.tables?.[0];
+  const bi = mt?.fields?.indexOf("資餘額") ?? -1;
+  const amtRow = mt?.summary?.find((r) => String(r[1]).includes("融資金"));
+  const amount = amtRow && bi >= 0 ? num(amtRow[bi]) : null;
+  if (!mt?.data?.length || amount == null || amount <= 0) return null;
+
+  const p = await exJson(`${base}/afterTrading/otc?date=${q}&type=EW&response=json`);
+  const pt = p?.tables?.[0];
+  const ci = pt?.fields?.findIndex((f) => f.trim() === "收盤") ?? -1;
+  if (!pt?.data?.length || ci < 0) return null;
+  const close = new Map(pt.data.map((r) => [String(r[0]).trim(), num(r[ci])]));
+  let value = 0;
+  for (const r of mt.data) {
+    const code = String(r[0]).trim();
+    const c = close.get(code), lots = num(r[bi]);
+    if (c && lots && !isEtfCode(code)) value += lots * 1000 * c;
+  }
+
+  const h = await exJson(`${base}/afterTrading/highlight?date=${q}&response=json`);
+  const ht = h?.tables?.[0];
+  const hv = (f: string) => {
+    const i = ht?.fields?.indexOf(f) ?? -1;
+    return i >= 0 ? num(ht!.data?.[0]?.[i]) : null;
+  };
+  return { value, amount: amount * 1000, down: hv("跌停家數"), up: hv("漲停家數") };
+}
+
+// 某一天（YYYY-MM-DD）的上市＋上櫃融資維持率與漲跌停家數；那天沒開盤、資料還沒出來或任一市場抓不到回傳 null
+export async function fetchMarketChips(date: string): Promise<ChipDay | null> {
+  const t = await twsePart(date.replace(/-/g, ""));
+  if (!t) return null;
+  const o = await tpexPart(date);
+  if (!o) return null;
+  const amount = t.amount + o.amount;
+  const add = (a: number | null, b: number | null) => (a != null && b != null ? a + b : null);
+  return {
     date,
-    marginRatio: value > 0 ? Math.round((value / (amount * 1000)) * 10000) / 100 : null,
-    marginAmount: Math.round(amount / 1e4) / 10, // 仟元 → 億（一位小數）
-    limitDown: si >= 0 ? paren(row("下跌")?.[si]) : null,
-    limitUp: si >= 0 ? paren(row("上漲")?.[si]) : null,
+    marginRatio: Math.round(((t.value + o.value) / amount) * 10000) / 100,
+    marginAmount: Math.round(amount / 1e7) / 10, // 元 → 億（一位小數）
+    limitDown: add(t.down, o.down),
+    limitUp: add(t.up, o.up),
   };
 }
 
@@ -505,7 +558,7 @@ async function latestChips(after: string | null): Promise<ChipDay | null> {
     if (after && date <= after) return null;
     const wd = new Date(`${date}T00:00:00Z`).getUTCDay();
     if (wd === 0 || wd === 6) continue;
-    const c = await fetchTwseChips(date);
+    const c = await fetchMarketChips(date);
     if (c) return c;
   }
   return null;

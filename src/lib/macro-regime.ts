@@ -107,7 +107,7 @@ export function longLines(monthly: number[], price: number): LongLines {
 export type Regime = { twii: WaterTemp | null; twoii: WaterTemp | null; lines: LongLines | null };
 export type NsfState = { active: boolean; since: string | null };
 
-// 上市的融資維持率（%）、融資餘額（億）、漲跌停家數（股票，不含權證）；一天一筆
+// 上市＋上櫃的融資維持率（%）、融資餘額（億）、漲跌停家數（股票，不含權證）；一天一筆
 export type ChipDay = { date: string; marginRatio: number | null; marginAmount: number | null; limitDown: number | null; limitUp: number | null };
 
 // 3-1J：融資維持率層級
@@ -120,8 +120,9 @@ export const MARGIN_TIERS = [
 ] as const;
 export const marginTier = (r: number) => MARGIN_TIERS.find((t) => r <= t.max)!;
 
-// 跌停家數「極端」的門檻（本站自訂，課程未給數字）：上市股票跌停 100 家以上
-export const LIMIT_DOWN_EXTREME = 100;
+// 跌停家數「極端」的門檻（本站自訂，課程未給數字）：上市＋上櫃股票跌停 200 家以上
+// （2025/4/8 為 770 家：上市 421、上櫃 349）
+export const LIMIT_DOWN_EXTREME = 200;
 
 export type Light = {
   no: string;
@@ -174,7 +175,7 @@ export function marketLights(regime: Regime | null, q: Record<string, MacroQuote
   const vix = q.vix?.price ?? null;
   const down = c?.limitDown ?? null;
   const downHot = down != null && down >= LIMIT_DOWN_EXTREME;
-  const downText = down != null ? `上市跌停 ${down} 家` : null;
+  const downText = down != null ? `跌停 ${down} 家` : null;
   const l4: Light = vix != null || down != null
     ? {
         no: "④", name: "情緒（廣度）", on: (vix != null && vix > 30) || downHot,
