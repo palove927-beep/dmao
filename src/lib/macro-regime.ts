@@ -1,0 +1,177 @@
+// 3-1「市場氛圍儀表板」：水溫五區（定位）、長週期均線位階（位置）與五格警示燈。
+// 純計算，伺服器（/api/macro）與瀏覽器（儀表板）共用。
+
+import type { MacroQuote } from "@/lib/macro";
+
+export type Dir = "up" | "flat" | "down";
+export type WaterZone = "boil" | "hot" | "warm" | "cold" | "ice";
+
+// 3-1G・3-1H 的五個水溫區
+export const ZONES: Record<WaterZone, { label: string; color: string; meaning: string; rule: string }> = {
+  boil: { label: "滾水區", color: "#dc2626", meaning: "右側非常態", rule: "三均線全部上揚，價格在長均之上（遠）" },
+  hot: { label: "熱水區", color: "#ea580c", meaning: "偏高、市場主流", rule: "仍在長均之上" },
+  warm: { label: "溫水區", color: "#16a34a", meaning: "回溫、盤整", rule: "貼近長均" },
+  cold: { label: "冷水區", color: "#2563eb", meaning: "打底、嘗試回升", rule: "跌破長均" },
+  ice: { label: "冰水區", color: "#0284c7", meaning: "左側非常態", rule: "三均線全部下彎、價格跌破長均線" },
+};
+
+export const ARROW: Record<Dir, string> = { up: "↑", flat: "→", down: "↓" };
+
+// 均線方向：本根 K 棒的 10 均與上一根的 10 均比較，變化小於 0.1% 視為走平
+const FLAT_PCT = 0.1;
+// 「貼近長均」：價格與長均差距在 ±3% 以內；「遠」：高於長均 10% 以上
+const NEAR_PCT = 3;
+const FAR_PCT = 10;
+
+export type MaLine = { ma: number; dir: Dir };
+export type WaterTemp = {
+  zone: WaterZone;
+  price: number;
+  short: MaLine; // 10 日均線（短循環）
+  mid: MaLine; // 10 週均線（中循環）
+  long: MaLine; // 10 月均線（長循環）
+  devLong: number; // 價格相對長均（%）
+  asOf: string;
+};
+
+type Row = { date: string; close: number };
+
+const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+
+function ma10(closes: number[]): MaLine | null {
+  if (closes.length < 11) return null;
+  const ma = avg(closes.slice(-10));
+  const prev = avg(closes.slice(-11, -1));
+  const r = ((ma - prev) / prev) * 100;
+  return { ma, dir: r > FLAT_PCT ? "up" : r < -FLAT_PCT ? "down" : "flat" };
+}
+
+// 週 K、月 K：每週（週一起算）、每月的最後一筆收盤；最新一根是進行中的週／月，收盤就是目前價格
+const weekKey = (d: string) => {
+  const t = Date.parse(`${d}T00:00:00Z`);
+  const back = (new Date(t).getUTCDay() + 6) % 7;
+  return new Date(t - back * 86400000).toISOString().slice(0, 10);
+};
+function resample(rows: Row[], key: (d: string) => string): number[] {
+  const m = new Map<string, number>();
+  for (const r of rows) m.set(key(r.date), r.close);
+  return [...m.values()];
+}
+
+// 3-1G：短線 10 日均線、中線 10 週均線、長線 10 月均線，三條的方向加上價格位置判斷水溫
+export function waterTemp(rows: Row[]): WaterTemp | null {
+  if (rows.length === 0) return null;
+  const short = ma10(rows.map((r) => r.close));
+  const mid = ma10(resample(rows, weekKey));
+  const long = ma10(resample(rows, (d) => d.slice(0, 7)));
+  if (!short || !mid || !long) return null;
+  const price = rows[rows.length - 1].close;
+  const devLong = ((price - long.ma) / long.ma) * 100;
+  const dirs = [short.dir, mid.dir, long.dir];
+  let zone: WaterZone;
+  if (dirs.every((d) => d === "down") && devLong < 0) zone = "ice";
+  else if (dirs.every((d) => d === "up") && devLong >= FAR_PCT) zone = "boil";
+  else if (devLong >= NEAR_PCT) zone = "hot";
+  else if (devLong > -NEAR_PCT) zone = "warm";
+  else zone = "cold";
+  return { zone, price, short, mid, long, devLong, asOf: rows[rows.length - 1].date };
+}
+
+// 3-3I：兩年／五年／十年均線（月 K）與三角型的分批位階
+export type LongLines = {
+  price: number;
+  ma2y: number | null;
+  ma5y: number | null;
+  ma10y: number | null;
+  // 0：兩年線之上；1：兩年～五年線（第一批 20%）；2：五年～十年線（第二批 30%）；3：十年線以下（第三批 50%）
+  stage: 0 | 1 | 2 | 3 | null;
+};
+
+export const STAGES = [
+  { label: "兩年線之上", batch: "尚未進入三角型配置區" },
+  { label: "兩年線～五年線", batch: "三角型第一批（投入 20%）的位階" },
+  { label: "五年線～十年線", batch: "三角型第二批（投入 30%）的位階" },
+  { label: "十年線以下", batch: "三角型第三批（投入 50%）的位階" },
+] as const;
+
+export function longLines(monthly: number[], price: number): LongLines {
+  const ma = (n: number) => (monthly.length >= n ? avg(monthly.slice(-n)) : null);
+  const ma2y = ma(24), ma5y = ma(60), ma10y = ma(120);
+  let stage: LongLines["stage"] = null;
+  if (ma2y != null && ma5y != null && ma10y != null) {
+    stage = price >= ma2y ? 0 : price >= ma5y ? 1 : price >= ma10y ? 2 : 3;
+  }
+  return { price, ma2y, ma5y, ma10y, stage };
+}
+
+export type Regime = { twii: WaterTemp | null; twoii: WaterTemp | null; lines: LongLines | null };
+export type NsfState = { active: boolean; since: string | null };
+
+export type Light = {
+  no: string;
+  name: string;
+  on: boolean | null; // null：尚未納入
+  value: string;
+  detail: string;
+};
+
+const pct = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
+
+// 3-1K：VIX 區間與 ETF 配置意義
+export function vixTier(v: number): string {
+  if (v > 60) return "極度罕見的崩跌：歷史級的配置窗口";
+  if (v > 50) return "極端恐慌：分批配置的核心區間";
+  if (v > 40) return "明顯恐慌：進入配置觀察區，可投第一批";
+  if (v > 30) return "市場緊張氛圍：提高注意，尚未到配置區";
+  return "未達 30，情緒面沒有亮燈";
+}
+
+// 3-1O 警示燈清單：① 定位 ② 位置 ③ 壓力 ④ 情緒 ⑤ 外部（官方）
+export function marketLights(regime: Regime | null, q: Record<string, MacroQuote>, nsf: NsfState | null): Light[] {
+  const tw = regime?.twii ?? null;
+  const lines = regime?.lines ?? null;
+
+  const l1: Light = tw
+    ? {
+        no: "①", name: "定位（水溫）", on: tw.zone === "ice",
+        value: `加權 ${ZONES[tw.zone].label}`,
+        detail: `短 ${ARROW[tw.short.dir]}・中 ${ARROW[tw.mid.dir]}・長 ${ARROW[tw.long.dir]}，距長均 ${pct(tw.devLong)}`,
+      }
+    : { no: "①", name: "定位（水溫）", on: null, value: "資料不足", detail: "需要約一年的加權指數日線" };
+
+  // 「接近」5 年線：價格在 5 年線上方 5% 以內
+  const l2: Light = lines?.ma5y != null
+    ? {
+        no: "②", name: "位置（深度）", on: lines.price <= lines.ma5y * 1.05,
+        value: `距 5 年線 ${pct(((lines.price - lines.ma5y) / lines.ma5y) * 100)}`,
+        detail: lines.stage != null ? `加權在${STAGES[lines.stage].label}` : "",
+      }
+    : { no: "②", name: "位置（深度）", on: null, value: "資料不足", detail: "需要加權指數十年月線" };
+
+  const l3: Light = { no: "③", name: "壓力（籌碼）", on: null, value: "尚未納入", detail: "大盤融資維持率（150% → 140% → 130%）" };
+
+  const vix = q.vix?.price ?? null;
+  const l4: Light = vix != null
+    ? { no: "④", name: "情緒（廣度）", on: vix > 30, value: `VIX ${vix.toFixed(2)}`, detail: vixTier(vix) }
+    : { no: "④", name: "情緒（廣度）", on: null, value: "-", detail: "VIX 讀取失敗" };
+
+  // 費半、S&P 500、那斯達克近一個月同步下跌，且至少一項觸發 2-1 的急跌門檻（費半 -15%、S&P 500／那斯達克 -5%）
+  const m = (k: string) => q[k]?.change1mPercent ?? null;
+  const sox = m("sox"), spx = m("spx"), ixic = m("ixic");
+  const intl = sox != null && spx != null && ixic != null;
+  const intlWeak = intl && sox < 0 && spx < 0 && ixic < 0 && (sox <= -15 || spx <= -5 || ixic <= -5);
+  const nsfOn = !!nsf?.active;
+  const l5: Light = {
+    no: "⑤", name: "外部（官方）", on: nsfOn || intlWeak,
+    value: nsfOn ? `★ 國安基金進場中${nsf?.since ? `（${nsf.since} 起）` : ""}` : intlWeak ? "國際指數同步走弱" : "未亮燈",
+    detail: intl ? `近一個月：費半 ${pct(sox)}・S&P 500 ${pct(spx)}・那斯達克 ${pct(ixic)}` : "國際指數讀取失敗",
+  };
+  return [l1, l2, l3, l4, l5];
+}
+
+// 3-1O：亮一格，提高警覺；亮三格、四格，才是非常態的強烈訊號
+export function lightsVerdict(lit: number): { text: string; color: string } {
+  if (lit >= 3) return { text: "非常態的強烈訊號", color: "#dc2626" };
+  if (lit >= 1) return { text: "提高警覺", color: "#d97706" };
+  return { text: "目前沒有亮燈", color: "#16a34a" };
+}

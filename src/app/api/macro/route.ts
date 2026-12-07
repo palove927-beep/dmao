@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  directFromYahoo, loadHistory, quotesAsOf, recentSignals, resetSignals, syncPrices, syncSignals, type SignalLog,
+  directFromYahoo, fetchTwiiMonthly, loadHistory, quotesAsOf, recentSignals, resetSignals, syncPrices, syncSignals,
+  type PriceRow, type SignalLog,
 } from "@/lib/macro-store";
+import { longLines, waterTemp, type Regime } from "@/lib/macro-regime";
 import type { MacroQuote } from "@/lib/macro";
 
 export const dynamic = "force-dynamic";
@@ -26,12 +28,13 @@ export async function GET(req: NextRequest) {
   let signals: SignalLog[] = [];
   let source: "supabase" | "yahoo" = "supabase";
   let storeError: string | null = null;
+  let history: Record<string, PriceRow[]> = {};
 
   try {
     const { live, backfilled } = await syncPrices();
     // 往前補了舊歷史（兩年均線等指標會變），或手動 ?rebuild=signals（規則修改後）：訊號紀錄整段重算
     if (backfilled || req.nextUrl.searchParams.get("rebuild") === "signals") await resetSignals();
-    const history = await loadHistory();
+    history = await loadHistory();
     await syncSignals(history);
     data = quotesAsOf(history, undefined, live);
     signals = await recentSignals(365);
@@ -39,11 +42,31 @@ export async function GET(req: NextRequest) {
     // 資料表尚未建立或 Supabase 無法連線：退回直接抓 Yahoo，頁面照常顯示
     storeError = e instanceof Error ? e.message : String(e);
     source = "yahoo";
-    data = await directFromYahoo();
+    ({ quotes: data, history } = await directFromYahoo());
   }
 
+  const regime = await buildRegime(history, data.twii?.price ?? null);
+
   return NextResponse.json(
-    { ok: true, data, signals, source, storeError, updatedAt: new Date().toISOString() },
+    { ok: true, data, regime, signals, source, storeError, updatedAt: new Date().toISOString() },
     { headers: { "Cache-Control": "s-maxage=300, stale-while-revalidate=600" } },
   );
+}
+
+// 3-1 市場氛圍儀表板：加權、櫃買的水溫，以及加權的兩年／五年／十年均線位階
+async function buildRegime(history: Record<string, PriceRow[]>, twPrice: number | null): Promise<Regime> {
+  let lines: Regime["lines"] = null;
+  try {
+    const monthly = await fetchTwiiMonthly();
+    const price = twPrice ?? monthly.at(-1)?.close ?? null;
+    if (price != null && monthly.length > 0) {
+      // 最新一根月 K 是進行中的月份，收盤以目前價格代替
+      const closes = monthly.map((r) => r.close);
+      if (monthly.at(-1)!.date.slice(0, 7) === new Date().toISOString().slice(0, 7)) closes[closes.length - 1] = price;
+      lines = longLines(closes, price);
+    }
+  } catch {
+    // 月線抓不到：位置燈顯示資料不足
+  }
+  return { twii: waterTemp(history.twii ?? []), twoii: waterTemp(history.twoii ?? []), lines };
 }

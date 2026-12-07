@@ -1,0 +1,232 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import type { MacroQuote } from "@/lib/macro";
+import {
+  ARROW, STAGES, ZONES, lightsVerdict, marketLights, type NsfState, type Regime, type WaterTemp, type WaterZone,
+} from "@/lib/macro-regime";
+
+type NsfResp = NsfState & { records: { date: string; active: boolean }[]; canEdit: boolean };
+
+const fmt = (v: number | null | undefined) => (v == null ? "-" : Math.round(v).toLocaleString("en-US"));
+const pct = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
+const todayTw = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+const ZONE_ORDER: WaterZone[] = ["boil", "hot", "warm", "cold", "ice"];
+
+// 3-1「市場氛圍儀表板」：五格警示燈＋水溫五區＋長週期均線位階，國安基金由編輯手動標記
+export default function MarketGauge({ regime, quotes }: { regime: Regime | null; quotes: Record<string, MacroQuote> }) {
+  const [nsf, setNsf] = useState<NsfResp | null>(null);
+  const [nsfError, setNsfError] = useState<string | null>(null);
+  const [date, setDate] = useState(todayTw);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const j = await (await fetch("/api/macro/nsf", { cache: "no-store" })).json();
+        if (cancelled) return;
+        if (j.ok) { setNsf(j); setNsfError(null); } else setNsfError(j.error ?? "讀取失敗");
+      } catch {
+        if (!cancelled) setNsfError("讀取失敗");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const save = async (body: Record<string, unknown>) => {
+    setBusy(true);
+    try {
+      const j = await (await fetch("/api/macro/nsf", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      })).json();
+      if (j.ok) { setNsf(j); setNsfError(null); } else setNsfError(j.error ?? "儲存失敗");
+    } catch {
+      setNsfError("儲存失敗");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const lights = marketLights(regime, quotes, nsf);
+  const lit = lights.filter((l) => l.on).length;
+  const judged = lights.filter((l) => l.on !== null).length;
+  const verdict = lightsVerdict(lit);
+  const lines = regime?.lines ?? null;
+
+  return (
+    <div className="mg">
+      <style dangerouslySetInnerHTML={{ __html: CSS }} />
+      <div className="mg-head">
+        <div>
+          <div className="mg-title">市場氛圍儀表板</div>
+          <div className="mg-sub">依 3-1 五層警示燈判斷整體市場水溫；同時亮起的訊號越多，水溫越冷、期望值越正</div>
+        </div>
+        <div className="mg-verdict" style={{ borderColor: verdict.color, color: verdict.color }}>
+          <b>{lit}</b> / {judged} 格亮燈・{verdict.text}
+        </div>
+      </div>
+
+      <div className="mg-lights">
+        {lights.map((l) => (
+          <div key={l.no} className={`mg-light ${l.on === null ? "na" : l.on ? "on" : "off"}`}>
+            <div className="mg-light-top"><span className="mg-lamp" />{l.no} {l.name}</div>
+            <div className="mg-light-val">{l.value}</div>
+            <div className="mg-light-detail">{l.detail}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mg-cols">
+        <div className="mg-box">
+          <div className="mg-box-title">① 水溫：加權與櫃買同時看</div>
+          <div className="mg-zones">
+            {ZONE_ORDER.map((z) => (
+              <span key={z} className="mg-zone" style={{ background: ZONES[z].color }}>{ZONES[z].label}</span>
+            ))}
+          </div>
+          <Temp label="加權指數" t={regime?.twii ?? null} />
+          <Temp label="櫃買指數" t={regime?.twoii ?? null} />
+          <div className="mg-note">短線 10 日、中線 10 週、長線 10 月均線；方向為與上一根 K 棒的均線相比（變化 0.1% 以內視為走平）。貼近長均：±3% 以內；滾水區需高於長均 10% 以上。</div>
+        </div>
+
+        <div className="mg-box">
+          <div className="mg-box-title">② 位置：加權的長週期均線</div>
+          {lines ? (
+            <>
+              <table className="mg-tbl">
+                <tbody>
+                  {([["兩年線", lines.ma2y], ["五年線", lines.ma5y], ["十年線", lines.ma10y]] as const).map(([n, v]) => (
+                    <tr key={n}>
+                      <td>{n}</td>
+                      <td>{fmt(v)}</td>
+                      <td style={{ color: v != null && lines.price < v ? "#15803d" : "#dc2626" }}>
+                        {v != null ? `距離 ${pct(((lines.price - v) / v) * 100)}` : "-"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {lines.stage != null && (
+                <div className={`mg-stage s${lines.stage}`}>
+                  加權 {fmt(lines.price)} 在<b>{STAGES[lines.stage].label}</b>：{STAGES[lines.stage].batch}
+                </div>
+              )}
+              <div className="mg-note">月 K 收盤平均（未還原）。三角型分批位階見 3-3I：兩年線 → 20%、五年線 → 30%、十年線以下 → 50%。</div>
+            </>
+          ) : <div className="mg-note">加權月線讀取失敗。</div>}
+        </div>
+
+        <div className="mg-box">
+          <div className="mg-box-title">⑤ 國安基金（手動標記）</div>
+          {nsf ? (
+            <>
+              <div className={`mg-nsf ${nsf.active ? "on" : ""}`}>
+                {nsf.active ? <>★ 進場中<span>自 {nsf.since} 起</span></> : "目前未標記進場"}
+              </div>
+              {nsf.canEdit && (
+                <div className="mg-nsf-edit">
+                  <input type="date" value={date} max={todayTw()} onChange={(e) => setDate(e.target.value)} />
+                  <button disabled={busy || !date} onClick={() => save({ date, active: true })}>記錄進場</button>
+                  <button disabled={busy || !date} onClick={() => save({ date, active: false })}>記錄結束</button>
+                </div>
+              )}
+              {nsf.records.length > 0 && (
+                <ul className="mg-nsf-log">
+                  {nsf.records.map((r) => (
+                    <li key={r.date}>
+                      <span>{r.date}</span>
+                      <span className={r.active ? "in" : "out"}>{r.active ? "進場" : "結束"}</span>
+                      {nsf.canEdit && (
+                        <button className="mg-del" disabled={busy} title="刪除這筆紀錄"
+                          onClick={() => { if (confirm(`刪除 ${r.date} 的紀錄？`)) save({ date: r.date, remove: true }); }}>×</button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="mg-note">宣布進場代表「官方認定非常態」，不代表馬上大量投入，但它給了市場信心。{nsf.canEdit ? "" : "由編輯以上權限標記。"}</div>
+            </>
+          ) : <div className="mg-note">{nsfError ?? "載入中…"}</div>}
+          {nsf && nsfError && <div className="mg-err">{nsfError}</div>}
+        </div>
+      </div>
+
+      <div className="mg-note">
+        ③ 融資維持率、④ 跌停家數與連續無觀察類股、② 權值 100 大落入長均的比例尚未納入。判讀方式見
+        <Link href="/atypical#s3-1">非常態投資筆記 3-1</Link>。
+      </div>
+    </div>
+  );
+}
+
+function Temp({ label, t }: { label: string; t: WaterTemp | null }) {
+  if (!t) return <div className="mg-temp"><b>{label}</b><span className="mg-note">資料不足</span></div>;
+  const z = ZONES[t.zone];
+  return (
+    <div className="mg-temp">
+      <div className="mg-temp-top">
+        <b>{label}</b>
+        <span className="mg-zone" style={{ background: z.color }}>{z.label}</span>
+        <span className="mg-temp-mean">{z.meaning}</span>
+      </div>
+      <div className="mg-temp-ma">
+        <span>短 {ARROW[t.short.dir]} {fmt(t.short.ma)}</span>
+        <span>中 {ARROW[t.mid.dir]} {fmt(t.mid.ma)}</span>
+        <span>長 {ARROW[t.long.dir]} {fmt(t.long.ma)}</span>
+        <span>距長均 <b style={{ color: t.devLong < 0 ? "#15803d" : "#dc2626" }}>{pct(t.devLong)}</b></span>
+      </div>
+    </div>
+  );
+}
+
+const CSS = `
+.mg { border:1px solid #e5e7eb; background:#fff; border-radius:12px; padding:14px; margin:0 0 14px; }
+.mg-head { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+.mg-title { font-weight:800; color:#1e3a5f; font-size:15px; }
+.mg-sub { font-size:12px; color:#6b7280; }
+.mg-verdict { border:2px solid; border-radius:999px; padding:3px 12px; font-size:13px; font-weight:700; white-space:nowrap; }
+.mg-verdict b { font-size:16px; }
+.mg-lights { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
+.mg-light { border:1px solid #e5e7eb; border-radius:10px; padding:8px 10px; background:#f9fafb; }
+.mg-light.on { background:#fef2f2; border-color:#fca5a5; }
+.mg-light.na { border-style:dashed; }
+.mg-light-top { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:700; color:#1e3a5f; }
+.mg-lamp { width:12px; height:12px; border-radius:50%; background:#d1d5db; flex-shrink:0; }
+.mg-light.on .mg-lamp { background:#dc2626; box-shadow:0 0 0 3px #fecaca; }
+.mg-light.na .mg-lamp { background:transparent; border:2px dashed #d1d5db; box-sizing:border-box; }
+.mg-light-val { font-size:14px; font-weight:700; margin-top:4px; font-variant-numeric:tabular-nums; }
+.mg-light.na .mg-light-val { color:#9ca3af; }
+.mg-light-detail { font-size:12px; color:#6b7280; line-height:1.5; margin-top:2px; }
+.mg-cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:10px; margin-top:10px; }
+.mg-box { border:1px solid #e5e7eb; border-radius:10px; padding:10px 12px; min-width:0; }
+.mg-box-title { font-size:13px; font-weight:700; color:#1e3a5f; margin-bottom:8px; }
+.mg-zones { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:8px; }
+.mg-zone { color:#fff; font-size:11px; font-weight:700; border-radius:999px; padding:1px 8px; white-space:nowrap; }
+.mg-temp { border-top:1px solid #f1f5f9; padding:6px 0; }
+.mg-temp-top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:14px; }
+.mg-temp-mean { font-size:12px; color:#6b7280; }
+.mg-temp-ma { display:flex; gap:4px 12px; flex-wrap:wrap; font-size:12px; color:#374151; margin-top:4px; font-variant-numeric:tabular-nums; }
+.mg-tbl { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+.mg-tbl td { padding:4px 6px; border-top:1px solid #f1f5f9; }
+.mg-tbl td:first-child { font-weight:600; color:#374151; }
+.mg-stage { margin-top:8px; font-size:13px; border-radius:8px; padding:6px 10px; background:#f1f5f9; }
+.mg-stage.s1 { background:#e0f2fe; } .mg-stage.s2 { background:#bae6fd; } .mg-stage.s3 { background:#7dd3fc; }
+.mg-nsf { font-size:15px; font-weight:700; color:#6b7280; }
+.mg-nsf.on { color:#b91c1c; }
+.mg-nsf span { font-size:12px; font-weight:400; color:#6b7280; margin-left:8px; }
+.mg-nsf-edit { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+.mg-nsf-edit input { font-size:13px; border:1px solid #d1d5db; border-radius:6px; padding:3px 6px; }
+.mg-nsf-edit button { font-size:13px; border:1px solid #d1d5db; background:#fff; border-radius:6px; padding:3px 10px; cursor:pointer; }
+.mg-nsf-edit button:first-of-type { border-color:#fca5a5; color:#b91c1c; }
+.mg-nsf-edit button:disabled { opacity:.5; cursor:default; }
+.mg-nsf-log { list-style:none; margin:8px 0 0; padding:0; font-size:12px; }
+.mg-nsf-log li { display:flex; gap:10px; align-items:center; padding:2px 0; font-variant-numeric:tabular-nums; }
+.mg-nsf-log .in { color:#b91c1c; font-weight:600; } .mg-nsf-log .out { color:#6b7280; }
+.mg-del { border:none; background:none; color:#9ca3af; cursor:pointer; font-size:14px; padding:0 4px; }
+.mg-del:hover { color:#dc2626; }
+.mg-note { font-size:12px; color:#6b7280; margin-top:8px; line-height:1.6; }
+.mg-note a { color:#1a56db; text-decoration:none; margin:0 4px; }
+.mg-err { font-size:12px; color:#dc2626; margin-top:6px; }
+`;

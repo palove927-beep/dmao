@@ -2,7 +2,8 @@
 -- 在 Supabase → SQL Editor 執行一次即可
 
 create table if not exists macro_prices (
-  key text not null,            -- 對應 src/lib/macro.ts 的 MACRO_INSTRUMENTS.key（如 sox、vix）
+  key text not null,            -- 對應 src/lib/macro.ts 的 MACRO_INSTRUMENTS.key（如 sox、vix）；
+                                -- flag_nsf 是儀表板「國安基金進場」手動開關（close 1 進場、0 結束）
   date date not null,           -- 交易日（交易所當地日期）
   close numeric not null,
   updated_at timestamptz default now(),

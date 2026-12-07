@@ -262,6 +262,7 @@ export async function loadHistory(): Promise<Record<string, PriceRow[]>> {
     getSupabase()
       .from("macro_prices")
       .select("key, date, close")
+      .in("key", MACRO_INSTRUMENTS.map((m) => m.key))
       .gte("date", since)
       .order("key", { ascending: true })
       .order("date", { ascending: true })
@@ -364,7 +365,7 @@ export async function recentSignals(days = 365): Promise<SignalLog[]> {
 }
 
 // 資料表還沒建立或 Supabase 無法連線時：直接向 Yahoo 抓兩年，跟改版前一樣即時計算
-export async function directFromYahoo(): Promise<Record<string, MacroQuote>> {
+export async function directFromYahoo(): Promise<{ quotes: Record<string, MacroQuote>; history: Record<string, PriceRow[]> }> {
   const history: Record<string, PriceRow[]> = {};
   const live: LivePrice = {};
   await Promise.all(
@@ -378,5 +379,60 @@ export async function directFromYahoo(): Promise<Record<string, MacroQuote>> {
       }
     }),
   );
-  return quotesAsOf(history, undefined, live);
+  return { quotes: quotesAsOf(history, undefined, live), history };
+}
+
+// ─── 3-1 市場氛圍儀表板 ───
+
+// 加權指數月 K（約 15 年），算兩年／五年／十年均線。月線一天變化不大，同一個執行環境內快取 6 小時
+let monthlyCache: { at: number; rows: PriceRow[] } | null = null;
+export async function fetchTwiiMonthly(): Promise<PriceRow[]> {
+  if (monthlyCache && Date.now() - monthlyCache.at < 6 * 3600 * 1000) return monthlyCache.rows;
+  const res = await fetch("https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?interval=1mo&range=15y", {
+    headers: UA, cache: "no-store", signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(`Yahoo ^TWII monthly ${res.status}`);
+  const r = (await res.json())?.chart?.result?.[0];
+  const ts: number[] = r?.timestamp ?? [];
+  const closes: unknown[] = r?.indicators?.quote?.[0]?.close ?? [];
+  const offset: number = (r?.meta?.gmtoffset ?? 0) + 6 * 3600;
+  const byMonth = new Map<string, PriceRow>();
+  ts.forEach((t, i) => {
+    const c = closes[i];
+    if (typeof c === "number" && Number.isFinite(c) && c > 0) {
+      const date = new Date((t + offset) * 1000).toISOString().slice(0, 10);
+      byMonth.set(date.slice(0, 7), { key: "twii_m", date, close: c });
+    }
+  });
+  const rows = [...byMonth.values()];
+  if (rows.length > 0) monthlyCache = { at: Date.now(), rows };
+  return rows;
+}
+
+// 國安基金進場的手動開關：存在 macro_prices（key = flag_nsf），每次切換記一筆，
+// date 是進場／結束的日期，close = 1 進場、0 結束；最新一筆就是目前狀態
+export const NSF_KEY = "flag_nsf";
+export type NsfRecord = { date: string; active: boolean };
+
+export async function loadNsf(): Promise<NsfRecord[]> {
+  const { data, error } = await getSupabase()
+    .from("macro_prices")
+    .select("date, close")
+    .eq("key", NSF_KEY)
+    .order("date", { ascending: false })
+    .limit(50);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((r) => ({ date: r.date as string, active: Number(r.close) === 1 }));
+}
+
+export async function setNsf(date: string, active: boolean) {
+  const { error } = await getSupabase()
+    .from("macro_prices")
+    .upsert({ key: NSF_KEY, date, close: active ? 1 : 0, updated_at: new Date().toISOString() }, { onConflict: "key,date" });
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteNsf(date: string) {
+  const { error } = await getSupabase().from("macro_prices").delete().eq("key", NSF_KEY).eq("date", date);
+  if (error) throw new Error(error.message);
 }
