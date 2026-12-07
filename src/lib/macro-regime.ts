@@ -107,6 +107,22 @@ export function longLines(monthly: number[], price: number): LongLines {
 export type Regime = { twii: WaterTemp | null; twoii: WaterTemp | null; lines: LongLines | null };
 export type NsfState = { active: boolean; since: string | null };
 
+// 上市的融資維持率（%）、融資餘額（億）、漲跌停家數（股票，不含權證）；一天一筆
+export type ChipDay = { date: string; marginRatio: number | null; marginAmount: number | null; limitDown: number | null; limitUp: number | null };
+
+// 3-1J：融資維持率層級
+export const MARGIN_TIERS = [
+  { max: 130, label: "130% 以下", state: "強制斷頭、系統性賣壓", meaning: "最強反向布局點，需要極大勇氣", color: "#dc2626" },
+  { max: 140, label: "140% 以下", state: "接近追繳區、多殺多風險升高", meaning: "重要布局窗口", color: "#ea580c" },
+  { max: 150, label: "150% 以下", state: "融資戶開始承壓", meaning: "開始關注、可準備", color: "#eab308" },
+  { max: 166, label: "150～166%", state: "融資戶壓力不大", meaning: "正常觀察", color: "#65a30d" },
+  { max: Infinity, label: "166% 以上", state: "融資戶無壓力", meaning: "正常觀察，無特殊訊號", color: "#16a34a" },
+] as const;
+export const marginTier = (r: number) => MARGIN_TIERS.find((t) => r <= t.max)!;
+
+// 跌停家數「極端」的門檻（本站自訂，課程未給數字）：上市股票跌停 100 家以上
+export const LIMIT_DOWN_EXTREME = 100;
+
 export type Light = {
   no: string;
   name: string;
@@ -127,7 +143,7 @@ export function vixTier(v: number): string {
 }
 
 // 3-1O 警示燈清單：① 定位 ② 位置 ③ 壓力 ④ 情緒 ⑤ 外部（官方）
-export function marketLights(regime: Regime | null, q: Record<string, MacroQuote>, nsf: NsfState | null): Light[] {
+export function marketLights(regime: Regime | null, q: Record<string, MacroQuote>, nsf: NsfState | null, chips: ChipDay[] = []): Light[] {
   const tw = regime?.twii ?? null;
   const lines = regime?.lines ?? null;
 
@@ -148,12 +164,24 @@ export function marketLights(regime: Regime | null, q: Record<string, MacroQuote
       }
     : { no: "②", name: "位置（深度）", on: null, value: "資料不足", detail: "需要加權指數十年月線" };
 
-  const l3: Light = { no: "③", name: "壓力（籌碼）", on: null, value: "尚未納入", detail: "大盤融資維持率（150% → 140% → 130%）" };
+  const c = chips[0] ?? null;
+  const ratio = c?.marginRatio ?? null;
+  const l3: Light = ratio != null
+    ? { no: "③", name: "壓力（籌碼）", on: ratio <= 150, value: `融資維持率 ${ratio.toFixed(1)}%`, detail: `${marginTier(ratio).state}（${c!.date.slice(5)}）` }
+    : { no: "③", name: "壓力（籌碼）", on: null, value: "資料不足", detail: "大盤融資維持率讀取失敗" };
 
+  // 情緒：VIX 升破 30，或跌停家數極端
   const vix = q.vix?.price ?? null;
-  const l4: Light = vix != null
-    ? { no: "④", name: "情緒（廣度）", on: vix > 30, value: `VIX ${vix.toFixed(2)}`, detail: vixTier(vix) }
-    : { no: "④", name: "情緒（廣度）", on: null, value: "-", detail: "VIX 讀取失敗" };
+  const down = c?.limitDown ?? null;
+  const downHot = down != null && down >= LIMIT_DOWN_EXTREME;
+  const downText = down != null ? `上市跌停 ${down} 家` : null;
+  const l4: Light = vix != null || down != null
+    ? {
+        no: "④", name: "情緒（廣度）", on: (vix != null && vix > 30) || downHot,
+        value: [vix != null ? `VIX ${vix.toFixed(2)}` : null, downHot ? downText : null].filter(Boolean).join("・"),
+        detail: [vix != null ? vixTier(vix) : "VIX 讀取失敗", !downHot && downText ? downText : null].filter(Boolean).join("；"),
+      }
+    : { no: "④", name: "情緒（廣度）", on: null, value: "-", detail: "VIX、跌停家數讀取失敗" };
 
   // 費半、S&P 500、那斯達克近一個月同步下跌，且至少一項觸發 2-1 的急跌門檻（費半 -15%、S&P 500／那斯達克 -5%）
   const m = (k: string) => q[k]?.change1mPercent ?? null;

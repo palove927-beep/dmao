@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import MarketGauge from "@/components/MarketGauge";
-import type { Regime } from "@/lib/macro-regime";
+import type { ChipDay, Regime } from "@/lib/macro-regime";
 import { MACRO_INSTRUMENTS, macroSignals, type MacroGroup, type MacroQuote, type TipBlock, SIGNAL_SOURCES, shortDate } from "@/lib/macro";
 
 type SignalLog = { date: string; signal_key: string; level: "alert" | "watch"; title: string; meaning: string };
@@ -109,6 +109,7 @@ export default function MacroDashboard() {
   const [source, setSource] = useState<"supabase" | "yahoo" | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [regime, setRegime] = useState<Regime | null>(null);
+  const [chips, setChips] = useState<ChipDay[]>([]);
   // 「?」說明是課程原文，登入後才從伺服器取得（不打包進公開的 JS）
   const tips = useMacroTips();
 
@@ -120,7 +121,7 @@ export default function MacroDashboard() {
         if (cancelled) return;
         if (json.ok) {
           setData(json.data); setUpdatedAt(json.updatedAt); setError(false);
-          setLog(json.signals ?? []); setSource(json.source ?? null); setRegime(json.regime ?? null);
+          setLog(json.signals ?? []); setSource(json.source ?? null); setRegime(json.regime ?? null); setChips(json.chips ?? []);
         }
         else setError(true);
       } catch {
@@ -149,7 +150,7 @@ export default function MacroDashboard() {
         </div>
       </div>
 
-      {data && <MarketGauge regime={regime} quotes={data} />}
+      {data && <MarketGauge regime={regime} quotes={data} chips={chips} />}
 
       {data && (
         <div className="mdb-signals">

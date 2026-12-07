@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { MacroQuote } from "@/lib/macro";
 import {
-  ARROW, STAGES, ZONES, lightsVerdict, marketLights, type NsfState, type Regime, type WaterTemp, type WaterZone,
+  ARROW, LIMIT_DOWN_EXTREME, MARGIN_TIERS, STAGES, ZONES, lightsVerdict, marginTier, marketLights, type ChipDay, type NsfState, type Regime, type WaterTemp, type WaterZone,
 } from "@/lib/macro-regime";
 
 type NsfResp = NsfState & { records: { date: string; active: boolean }[]; canEdit: boolean };
@@ -15,7 +15,7 @@ const todayTw = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice
 const ZONE_ORDER: WaterZone[] = ["boil", "hot", "warm", "cold", "ice"];
 
 // 3-1「市場氛圍儀表板」：五格警示燈＋水溫五區＋長週期均線位階，國安基金由編輯手動標記
-export default function MarketGauge({ regime, quotes }: { regime: Regime | null; quotes: Record<string, MacroQuote> }) {
+export default function MarketGauge({ regime, quotes, chips }: { regime: Regime | null; quotes: Record<string, MacroQuote>; chips: ChipDay[] }) {
   const [nsf, setNsf] = useState<NsfResp | null>(null);
   const [nsfError, setNsfError] = useState<string | null>(null);
   const [date, setDate] = useState(todayTw);
@@ -49,7 +49,7 @@ export default function MarketGauge({ regime, quotes }: { regime: Regime | null;
     }
   };
 
-  const lights = marketLights(regime, quotes, nsf);
+  const lights = marketLights(regime, quotes, nsf, chips);
   const lit = lights.filter((l) => l.on).length;
   const judged = lights.filter((l) => l.on !== null).length;
   const verdict = lightsVerdict(lit);
@@ -118,6 +118,8 @@ export default function MarketGauge({ regime, quotes }: { regime: Regime | null;
           ) : <div className="mg-note">加權月線讀取失敗。</div>}
         </div>
 
+        <Chips chips={chips} />
+
         <div className="mg-box">
           <div className="mg-box-title">⑤ 國安基金（手動標記）</div>
           {nsf ? (
@@ -154,9 +156,53 @@ export default function MarketGauge({ regime, quotes }: { regime: Regime | null;
       </div>
 
       <div className="mg-note">
-        ③ 融資維持率、④ 跌停家數與連續無觀察類股、② 權值 100 大落入長均的比例尚未納入。判讀方式見
+        ④ 連續無觀察類股、② 權值 100 大落入長均的比例尚未納入。判讀方式見
         <Link href="/atypical#s3-1">非常態投資筆記 3-1</Link>。
       </div>
+    </div>
+  );
+}
+
+// ③ 融資維持率（3-1J）與 ④ 跌停家數（3-1L）
+function Chips({ chips }: { chips: ChipDay[] }) {
+  const c = chips[0];
+  const t = c?.marginRatio != null ? marginTier(c.marginRatio) : null;
+  return (
+    <div className="mg-box">
+      <div className="mg-box-title">③ 壓力：融資維持率・④ 跌停家數</div>
+      {!c ? <div className="mg-note">證交所資料讀取失敗。</div> : (
+        <>
+          <div className="mg-mr">
+            <b style={{ color: t?.color }}>{c.marginRatio != null ? `${c.marginRatio.toFixed(1)}%` : "-"}</b>
+            {t && <span>{t.state}：{t.meaning}</span>}
+          </div>
+          <div className="mg-tiers">
+            {MARGIN_TIERS.slice(0, 3).map((x) => (
+              <span key={x.max} className={t?.max === x.max ? "hit" : ""} style={{ borderColor: x.color, color: x.color }}>{x.label}</span>
+            ))}
+          </div>
+          <table className="mg-tbl mg-chips">
+            <thead><tr><th>日期</th><th>維持率</th><th>融資餘額</th><th>跌停／漲停</th></tr></thead>
+            <tbody>
+              {chips.slice(0, 8).map((d) => (
+                <tr key={d.date}>
+                  <td>{d.date.slice(5).replace("-", "/")}</td>
+                  <td style={{ color: d.marginRatio != null ? marginTier(d.marginRatio).color : undefined }}>{d.marginRatio != null ? `${d.marginRatio.toFixed(1)}%` : "-"}</td>
+                  <td>{d.marginAmount != null ? `${Math.round(d.marginAmount).toLocaleString("en-US")} 億` : "-"}</td>
+                  <td>
+                    <b style={{ color: d.limitDown != null && d.limitDown >= LIMIT_DOWN_EXTREME ? "#15803d" : undefined }}>{d.limitDown ?? "-"}</b>
+                    {" ／ "}{d.limitUp ?? "-"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="mg-note">
+            上市股票，證交所每日收盤後資料（融資約晚上 9 點更新）。維持率以「各股融資餘額 × 收盤價 ÷ 融資金額」自行計算，
+            與媒體、券商公布的數字可能差幾個百分點，看層級與方向。跌停家數不含權證；上市跌停 {LIMIT_DOWN_EXTREME} 家以上視為情緒極端（本站門檻）。
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -188,6 +234,13 @@ const CSS = `
 .mg-sub { font-size:12px; color:#6b7280; }
 .mg-verdict { border:2px solid; border-radius:999px; padding:3px 12px; font-size:13px; font-weight:700; white-space:nowrap; }
 .mg-verdict b { font-size:16px; }
+.mg-mr { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
+.mg-mr b { font-size:22px; font-variant-numeric:tabular-nums; }
+.mg-mr span { font-size:13px; color:#374151; }
+.mg-tiers { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0 4px; }
+.mg-tiers span { font-size:11px; border:1px solid; border-radius:999px; padding:0 8px; opacity:.55; }
+.mg-tiers span.hit { opacity:1; font-weight:700; }
+.mg-chips th { font-size:11px; color:#9ca3af; font-weight:400; text-align:left; }
 .mg-lights { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
 .mg-light { border:1px solid #e5e7eb; border-radius:10px; padding:8px 10px; background:#f9fafb; }
 .mg-light.on { background:#fef2f2; border-color:#fca5a5; }

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  directFromYahoo, fetchTwiiMonthly, loadHistory, quotesAsOf, recentSignals, resetSignals, syncPrices, syncSignals,
+  directChips, directFromYahoo, fetchTwiiMonthly, syncChips, loadHistory, quotesAsOf, recentSignals, resetSignals, syncPrices, syncSignals,
   type PriceRow, type SignalLog,
 } from "@/lib/macro-store";
-import { longLines, waterTemp, type Regime } from "@/lib/macro-regime";
+import { longLines, waterTemp, type ChipDay, type Regime } from "@/lib/macro-regime";
 import type { MacroQuote } from "@/lib/macro";
 
 export const dynamic = "force-dynamic";
@@ -47,8 +47,16 @@ export async function GET(req: NextRequest) {
 
   const regime = await buildRegime(history, data.twii?.price ?? null);
 
+  // ③ 融資維持率、④ 跌停家數（證交所）；抓不到不影響其他資料
+  let chips: ChipDay[] = [];
+  try {
+    chips = source === "supabase" ? await syncChips() : await directChips();
+  } catch {
+    chips = await directChips().catch(() => []);
+  }
+
   return NextResponse.json(
-    { ok: true, data, regime, signals, source, storeError, updatedAt: new Date().toISOString() },
+    { ok: true, data, regime, chips, signals, source, storeError, updatedAt: new Date().toISOString() },
     { headers: { "Cache-Control": "s-maxage=300, stale-while-revalidate=600" } },
   );
 }

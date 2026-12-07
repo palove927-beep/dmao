@@ -4,6 +4,7 @@
 //   - 訊號：從最後檢查過的日期往後逐日重算；最近 3 天每次都重算，盤中數字收盤後會被更正
 import { getSupabase } from "@/lib/supabase";
 import { fetchAllRows } from "@/lib/supabase-paginate";
+import type { ChipDay } from "@/lib/macro-regime";
 import { MACRO_INSTRUMENTS, SIGNAL_SOURCES, buildQuote, macroSignals, type MacroQuote, type MacroSignal } from "@/lib/macro";
 
 const UA = { "User-Agent": "Mozilla/5.0" };
@@ -435,4 +436,134 @@ export async function setNsf(date: string, active: boolean) {
 export async function deleteNsf(date: string) {
   const { error } = await getSupabase().from("macro_prices").delete().eq("key", NSF_KEY).eq("date", date);
   if (error) throw new Error(error.message);
+}
+
+// ── ③ 壓力：大盤融資維持率、④ 情緒：跌停家數（證交所上市，每日收盤後） ──
+// 融資維持率 = Σ（各股融資今日餘額張數 × 1000 × 收盤價）÷ 融資金額今日餘額 × 100%
+// 跟媒體或券商公布的數字會有幾個百分點的差距（各家算法、是否含上櫃不同），看的是層級與方向
+export const CHIP_KEYS = { ratio: "tw_margin_ratio", amount: "tw_margin_amt", down: "tw_limit_down", up: "tw_limit_up" } as const;
+
+const num = (s: unknown) => {
+  const v = Number(String(s ?? "").replace(/,/g, ""));
+  return Number.isFinite(v) ? v : null;
+};
+// "715(0)" → 0（括號內是漲停／跌停）
+const paren = (s: unknown) => num(/\(([\d,]+)\)/.exec(String(s ?? ""))?.[1]);
+
+type TwseTable = { title?: string; fields?: string[]; data?: unknown[][] };
+
+async function twseJson(url: string): Promise<{ stat?: string; tables?: TwseTable[] } | null> {
+  const res = await fetch(url, { headers: UA, cache: "no-store", signal: AbortSignal.timeout(15000) });
+  if (!res.ok) return null;
+  // 被證交所限流時回 HTML
+  return res.json().catch(() => null);
+}
+
+// 某一天（YYYY-MM-DD）的上市融資維持率與漲跌停家數；那天沒開盤或資料還沒出來回傳 null
+export async function fetchTwseChips(date: string): Promise<ChipDay | null> {
+  const d = date.replace(/-/g, "");
+  const m = await twseJson(`https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date=${d}&selectType=ALL&response=json`);
+  const mt = m?.tables?.filter((t) => t.data?.length) ?? [];
+  if (mt.length < 2) return null;
+  // 第一張表：融資(交易單位)、融券、融資金額(仟元)；欄位最後一個是今日餘額
+  const amtRow = mt[0].data!.find((r) => String(r[0]).includes("融資金額"));
+  const amount = amtRow ? num(amtRow[amtRow.length - 1]) : null;
+  const per = mt[1];
+  const bi = per.fields?.indexOf("今日餘額") ?? -1;
+  if (amount == null || amount <= 0 || bi < 0) return null;
+
+  await new Promise((r) => setTimeout(r, 1500)); // 證交所連續請求太快會封鎖
+  const p = await twseJson(`https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=${d}&type=ALLBUT0999&response=json`);
+  const pt = p?.tables?.find((t) => t.fields?.includes("證券代號") && t.fields?.includes("收盤價"));
+  if (!pt) return null;
+  const ci = pt.fields!.indexOf("收盤價");
+  const close = new Map(pt.data!.map((r) => [String(r[0]).trim(), num(r[ci])]));
+  let value = 0;
+  for (const r of per.data!) {
+    const c = close.get(String(r[0]).trim()), lots = num(r[bi]);
+    if (c && lots) value += lots * 1000 * c;
+  }
+  // 漲跌證券數合計：取「股票」欄（整體市場含權證）
+  const lim = p!.tables!.find((t) => t.title?.includes("漲跌證券數合計"));
+  const si = lim?.fields?.indexOf("股票") ?? -1;
+  const row = (k: string) => lim?.data?.find((r) => String(r[0]).startsWith(k));
+  return {
+    date,
+    marginRatio: value > 0 ? Math.round((value / (amount * 1000)) * 10000) / 100 : null,
+    marginAmount: Math.round(amount / 1e4) / 10, // 仟元 → 億（一位小數）
+    limitDown: si >= 0 ? paren(row("下跌")?.[si]) : null,
+    limitUp: si >= 0 ? paren(row("上漲")?.[si]) : null,
+  };
+}
+
+const twDate = (ms: number) => new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10);
+
+// 從今天（台灣時間）往前找最近一個有資料的交易日；比 after 舊就停
+async function latestChips(after: string | null): Promise<ChipDay | null> {
+  for (let i = 0; i < 6; i++) {
+    const date = twDate(Date.now() - i * DAY);
+    if (after && date <= after) return null;
+    const wd = new Date(`${date}T00:00:00Z`).getUTCDay();
+    if (wd === 0 || wd === 6) continue;
+    const c = await fetchTwseChips(date);
+    if (c) return c;
+  }
+  return null;
+}
+
+const toChips = (rows: { key: string; date: string; close: number }[]): ChipDay[] => {
+  const by = new Map<string, ChipDay>();
+  for (const r of rows) {
+    const c = by.get(r.date) ?? { date: r.date, marginRatio: null, marginAmount: null, limitDown: null, limitUp: null };
+    if (r.key === CHIP_KEYS.ratio) c.marginRatio = Number(r.close);
+    if (r.key === CHIP_KEYS.amount) c.marginAmount = Number(r.close);
+    if (r.key === CHIP_KEYS.down) c.limitDown = Number(r.close);
+    if (r.key === CHIP_KEYS.up) c.limitUp = Number(r.close);
+    by.set(r.date, c);
+  }
+  return [...by.values()].sort((a, b) => b.date.localeCompare(a.date));
+};
+
+// 同一個執行環境 30 分鐘內只去證交所問一次
+let chipsTriedAt = 0;
+let chipsMemo: ChipDay | null = null;
+
+// 補最新一天、回傳最近 days 個交易日（新到舊）
+export async function syncChips(days = 20): Promise<ChipDay[]> {
+  const sb = getSupabase();
+  const load = async () => {
+    const { data, error } = await sb
+      .from("macro_prices")
+      .select("key, date, close")
+      .in("key", Object.values(CHIP_KEYS))
+      .order("date", { ascending: false })
+      .limit(days * 4);
+    if (error) throw new Error(error.message);
+    return toChips((data ?? []) as { key: string; date: string; close: number }[]);
+  };
+  let chips = await load();
+  if (Date.now() - chipsTriedAt > 30 * 60 * 1000) {
+    chipsTriedAt = Date.now();
+    const fresh = await latestChips(chips[0]?.date ?? null).catch(() => null);
+    if (fresh) {
+      const rows: PriceRow[] = [];
+      const add = (key: string, v: number | null) => { if (v != null) rows.push({ key, date: fresh.date, close: v }); };
+      add(CHIP_KEYS.ratio, fresh.marginRatio);
+      add(CHIP_KEYS.amount, fresh.marginAmount);
+      add(CHIP_KEYS.down, fresh.limitDown);
+      add(CHIP_KEYS.up, fresh.limitUp);
+      await upsertPrices(rows);
+      chips = await load();
+    }
+  }
+  return chips.slice(0, days);
+}
+
+// 資料庫連不上時：直接抓最新一天（30 分鐘快取）
+export async function directChips(): Promise<ChipDay[]> {
+  if (!chipsMemo || Date.now() - chipsTriedAt > 30 * 60 * 1000) {
+    chipsTriedAt = Date.now();
+    chipsMemo = (await latestChips(null).catch(() => null)) ?? chipsMemo;
+  }
+  return chipsMemo ? [chipsMemo] : [];
 }
