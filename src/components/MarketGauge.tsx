@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { MacroQuote } from "@/lib/macro";
 import {
-  ARROW, LIMIT_DOWN_EXTREME, MARGIN_TIERS, STAGES, ZONES, lightsVerdict, marginTier, marketLights, noWatchAction, noWatchHot, NO_WATCH_MONTH, NO_WATCH_STREAK, type ChipDay, type NoWatchRecord, type NoWatchStats, type NsfState, type Regime, type WaterTemp, type WaterZone,
+  ARROW, LIMIT_DOWN_EXTREME, MARGIN_TIERS, STAGES, ZONES, lightsVerdict, marginTier, marketLights, noWatchAction, noWatchHot, NO_WATCH_MONTH, NO_WATCH_STREAK, type ChipDay, type NoWatchRecord, type NoWatchStats, type NsfState, type Top100, TOP100_LIT_PCT, type Regime, type WaterTemp, type WaterZone,
 } from "@/lib/macro-regime";
 
 type NsfResp = NsfState & { records: { date: string; active: boolean }[]; canEdit: boolean };
@@ -15,8 +15,8 @@ const pct = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
 const todayTw = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 const ZONE_ORDER: WaterZone[] = ["boil", "hot", "warm", "cold", "ice"];
 
-// 手動標記（國安基金、觀察類股）共用：讀取與送出
-function useFlagApi<T>(url: string) {
+// 讀取（GET）與送出（POST）JSON；國安基金、觀察類股的手動標記與權值 100 大共用
+function useJsonApi<T>(url: string) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -53,11 +53,12 @@ function useFlagApi<T>(url: string) {
 
 // 3-1「市場氛圍儀表板」：五格警示燈＋水溫五區＋長週期均線位階；國安基金、觀察類股由編輯手動標記
 export default function MarketGauge({ regime, quotes, chips }: { regime: Regime | null; quotes: Record<string, MacroQuote>; chips: ChipDay[] }) {
-  const { data: nsf, error: nsfError, busy, save } = useFlagApi<NsfResp>("/api/macro/nsf");
-  const nw = useFlagApi<NoWatchResp>("/api/macro/nowatch");
+  const { data: nsf, error: nsfError, busy, save } = useJsonApi<NsfResp>("/api/macro/nsf");
+  const nw = useJsonApi<NoWatchResp>("/api/macro/nowatch");
+  const top = useJsonApi<Top100>("/api/macro/top100");
   const [date, setDate] = useState(todayTw);
 
-  const lights = marketLights(regime, quotes, nsf, chips, nw.data);
+  const lights = marketLights(regime, quotes, nsf, chips, nw.data, top.data);
   const lit = lights.filter((l) => l.on).length;
   const judged = lights.filter((l) => l.on !== null).length;
   const verdict = lightsVerdict(lit);
@@ -124,6 +125,7 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
               <div className="mg-note">月 K 收盤平均（未還原）。三角型分批位階見 3-3I：兩年線 → 20%、五年線 → 30%、十年線以下 → 50%。</div>
             </>
           ) : <div className="mg-note">加權月線讀取失敗。</div>}
+          <TopDepth top={top.data} error={top.error} />
         </div>
 
         <Chips chips={chips} />
@@ -166,15 +168,61 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
       </div>
 
       <div className="mg-note">
-        ② 權值 100 大落入長均的比例尚未納入。判讀方式見
-        <Link href="/atypical#s3-1">非常態投資筆記 3-1</Link>。
+        判讀方式見<Link href="/atypical#s3-1">非常態投資筆記 3-1</Link>。
+      </div>
+    </div>
+  );
+}
+
+// ② 權值 100 大的真實深度（3-1I）：指數容易被台積電「美化」，看前 100 大有幾成落入長均之下
+function TopDepth({ top, error }: { top: Top100 | null; error: string | null }) {
+  const [open, setOpen] = useState(false);
+  if (!top) return <div className="mg-top"><div className="mg-note">權值 100 大：{error ?? "計算中…（約需十幾秒）"}</div></div>;
+  const rows = [["兩年線", top.y2], ["五年線", top.y5], ["十年線", top.y10]] as const;
+  const below5 = top.stocks
+    .filter((s) => s.price != null && s.ma5y != null && s.price < s.ma5y)
+    .map((s) => ({ ...s, dev: ((s.price! - s.ma5y!) / s.ma5y!) * 100 }));
+  return (
+    <div className="mg-top">
+      <div className="mg-top-title">權值 100 大落入長均之下</div>
+      {rows.map(([label, b]) => (
+        <div key={label} className="mg-top-row">
+          <span className="mg-top-label">{label}之下</span>
+          <span className="mg-top-bar">
+            <i style={{ width: `${b.pct ?? 0}%`, background: label === "五年線" && (b.pct ?? 0) >= TOP100_LIT_PCT ? "#dc2626" : "#60a5fa" }} />
+            {label === "五年線" && <em style={{ left: `${TOP100_LIT_PCT}%` }} />}
+          </span>
+          <span className="mg-top-val">
+            <b>{b.count}</b>/{b.n} 檔{b.pct != null ? `・${b.pct.toFixed(0)}%` : ""}
+            {b.weightPct != null && <small>市值 {b.weightPct.toFixed(0)}%</small>}
+          </span>
+        </div>
+      ))}
+      {below5.length > 0 && (
+        <>
+          <button className="mg-top-toggle" onClick={() => setOpen((v) => !v)}>
+            {open ? "收起" : `看五年線之下的 ${below5.length} 檔`}
+          </button>
+          {open && (
+            <div className="mg-top-list">
+              {below5.map((s) => (
+                <Link key={s.code} href={`/stock/${s.code}`}>
+                  <span>{s.rank}</span>{s.name}<b>{pct(s.dev)}</b>
+                </Link>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      <div className="mg-note">
+        名單為期交所加權指數市值比重前 100 名，均線用月 K 收盤（未還原，與個股頁同一套）。五年線之下達 {TOP100_LIT_PCT}% 以上，② 亮燈（課程：3–4 成落入長均之下）；紅線為門檻。上市未滿五年者不計入。
       </div>
     </div>
   );
 }
 
 // ④ 連續無觀察類股（2-3T、3-1L），編輯每個交易日手動標記
-function NoWatch({ api }: { api: ReturnType<typeof useFlagApi<NoWatchResp>> }) {
+function NoWatch({ api }: { api: ReturnType<typeof useJsonApi<NoWatchResp>> }) {
   const { data: d, error, busy, save } = api;
   const [date, setDate] = useState(todayTw);
   const hot = noWatchHot(d);
@@ -307,6 +355,21 @@ const CSS = `
 .mg-nw-act { margin-top:6px; font-size:13px; border-radius:8px; padding:6px 10px; background:#f1f5f9; color:#1f2937; }
 .mg-nw-act.on { background:#fef2f2; color:#b91c1c; font-weight:600; }
 .mg-nw-marked { font-size:12px; color:#6b7280; align-self:center; }
+.mg-top { margin-top:10px; border-top:1px dashed #e5e7eb; padding-top:8px; }
+.mg-top-title { font-size:13px; font-weight:700; color:#374151; margin-bottom:4px; }
+.mg-top-row { display:grid; grid-template-columns:72px minmax(0,1fr) auto; gap:8px; align-items:center; font-size:12px; padding:3px 0; }
+.mg-top-label { color:#374151; }
+.mg-top-bar { position:relative; height:10px; background:#f1f5f9; border-radius:999px; overflow:hidden; }
+.mg-top-bar i { position:absolute; left:0; top:0; bottom:0; border-radius:999px; }
+.mg-top-bar em { position:absolute; top:-2px; bottom:-2px; width:2px; background:#dc2626; }
+.mg-top-val { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.mg-top-val b { font-size:14px; }
+.mg-top-val small { color:#9ca3af; margin-left:6px; font-size:11px; }
+.mg-top-toggle { margin-top:6px; font-size:12px; border:1px solid #d1d5db; background:#fff; border-radius:6px; padding:2px 10px; cursor:pointer; color:#1a56db; }
+.mg-top-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:2px 10px; margin-top:6px; font-size:12px; }
+.mg-top-list a { display:flex; gap:6px; align-items:baseline; color:#1f2937; text-decoration:none; padding:2px 0; }
+.mg-top-list a span { color:#9ca3af; font-size:11px; min-width:20px; text-align:right; }
+.mg-top-list a b { margin-left:auto; color:#15803d; font-weight:600; font-variant-numeric:tabular-nums; }
 .mg-lights { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
 .mg-light { border:1px solid #e5e7eb; border-radius:10px; padding:8px 10px; background:#f9fafb; }
 .mg-light.on { background:#fef2f2; border-color:#fca5a5; }

@@ -120,6 +120,15 @@ export const MARGIN_TIERS = [
 ] as const;
 export const marginTier = (r: number) => MARGIN_TIERS.find((t) => r <= t.max)!;
 
+// ② 權值 100 大落入長均之下的比例（3-1I、3-1O：有 3–4 成落入長均之下）
+export type Top100Stock = {
+  rank: number; code: string; name: string; weight: number; // weight：佔大盤市值比重（%）
+  price: number | null; ma2y: number | null; ma5y: number | null; ma10y: number | null;
+};
+export type Top100Below = { n: number; count: number; pct: number | null; weightPct: number | null };
+export type Top100 = { asOf: string; y2: Top100Below; y5: Top100Below; y10: Top100Below; stocks: Top100Stock[] };
+export const TOP100_LIT_PCT = 30;
+
 // ④ 連續無觀察類股（2-3T、3-1L）：編輯每個交易日手動標記當天有沒有觀察類股
 export type NoWatchRecord = { date: string; none: boolean };
 export type NoWatchStats = {
@@ -179,7 +188,7 @@ export function vixTier(v: number): string {
 
 // 3-1O 警示燈清單：① 定位 ② 位置 ③ 壓力 ④ 情緒 ⑤ 外部（官方）
 export function marketLights(
-  regime: Regime | null, q: Record<string, MacroQuote>, nsf: NsfState | null, chips: ChipDay[] = [], noWatch: NoWatchStats | null = null,
+  regime: Regime | null, q: Record<string, MacroQuote>, nsf: NsfState | null, chips: ChipDay[] = [], noWatch: NoWatchStats | null = null, top100: Top100 | null = null,
 ): Light[] {
   const tw = regime?.twii ?? null;
   const lines = regime?.lines ?? null;
@@ -192,12 +201,16 @@ export function marketLights(
       }
     : { no: "①", name: "定位（水溫）", on: null, value: "資料不足", detail: "需要約一年的加權指數日線" };
 
-  // 「接近」5 年線：價格在 5 年線上方 5% 以內
-  const l2: Light = lines?.ma5y != null
+  // 「接近」5 年線：價格在 5 年線上方 5% 以內；或權值 100 大有 3 成以上跌破 5 年線
+  const t5 = top100?.y5 ?? null;
+  const topOn = t5?.pct != null && t5.pct >= TOP100_LIT_PCT;
+  const topText = t5?.pct != null ? `權值 100 大 ${t5.count}/${t5.n} 檔（${t5.pct.toFixed(0)}%）在 5 年線下` : null;
+  const near5 = lines?.ma5y != null && lines.price <= lines.ma5y * 1.05;
+  const l2: Light = lines?.ma5y != null || topText
     ? {
-        no: "②", name: "位置（深度）", on: lines.price <= lines.ma5y * 1.05,
-        value: `距 5 年線 ${pct(((lines.price - lines.ma5y) / lines.ma5y) * 100)}`,
-        detail: lines.stage != null ? `加權在${STAGES[lines.stage].label}` : "",
+        no: "②", name: "位置（深度）", on: near5 || topOn,
+        value: lines?.ma5y != null ? `距 5 年線 ${pct(((lines.price - lines.ma5y) / lines.ma5y) * 100)}` : topText!,
+        detail: [lines?.stage != null ? `加權在${STAGES[lines.stage].label}` : null, lines?.ma5y != null ? topText : null].filter(Boolean).join("；"),
       }
     : { no: "②", name: "位置（深度）", on: null, value: "資料不足", detail: "需要加權指數十年月線" };
 
