@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import TriangleCalc from "@/components/TriangleCalc";
 import { ETF_STAGES, STOCK_STAGES, isEtf, longMa, type LongDir, type MonthBar } from "@/lib/long-ma";
 
 const ARROW: Record<LongDir, string> = { up: "↑", flat: "→", down: "↓" };
@@ -17,10 +18,11 @@ const pct = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
 
 // 個股頁：長週期均線位階＋菱型（個股）／三角型（指數型 ETF）分批參考價。
 // 月線資料只開放給進階以上，沒有權限時整塊不顯示
-export default function LongMaPanel({ ticker, price, short10, currency }: {
+export default function LongMaPanel({ ticker, price, short10, high1y, currency }: {
   ticker: string;
   price: number | null;
   short10: number | null; // 10 日均線（3-3Q 第三批「站回短均」）
+  high1y: number | null; // 近一年最高收盤（ETF 三角型試算的高點）
   currency: "TWD" | "USD";
 }) {
   const [monthly, setMonthly] = useState<MonthBar[] | null>(null);
@@ -79,6 +81,20 @@ export default function LongMaPanel({ ticker, price, short10, currency }: {
           )}
 
           {etf ? <EtfTable r={r} currency={currency} /> : <DiamondTable r={r} short10={short10} currency={currency} />}
+
+          {etf && r.lines.every((l) => l.ma != null) && (
+            <TriangleCalc
+              key={ticker}
+              title="三角型試算：在兩年／五年／十年線分三批"
+              init={{
+                high: Math.max(high1y ?? r.price, r.price),
+                prices: [r.lines[0].ma!, r.lines[1].ma!, r.lines[2].ma!],
+                test: r.lines[2].ma! * 0.8,
+                labels: ["兩年線", "五年線", "十年線"],
+              }}
+              note="高點預設為近一年最高收盤，三批價格預設為目前的兩年、五年、十年線。"
+            />
+          )}
 
           <div className="lm-note">
             {etf

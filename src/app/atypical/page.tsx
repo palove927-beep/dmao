@@ -4,6 +4,7 @@ import PageHeader from "@/components/PageHeader";
 import LoginRequired from "@/components/LoginRequired";
 import { currentUser } from "@/lib/session-server";
 import { canSeeCourse } from "@/lib/editor-auth";
+import TriangleCalc from "@/components/TriangleCalc";
 
 // 非常態投資課程筆記（投資癮 WEALTHOLIC 課程投影片整理）。
 // 內文依原簡報文字整理（不含影片字幕），小標旁標示對應的投影片檔名（如 1-1A）。
@@ -1312,6 +1313,7 @@ export default async function AtypicalPage() {
             ["★ ③ 正三角型配置（越跌越買、底部最重）", "20 萬／30 萬／50 萬", "72 元（-28%）", "-30.6%（約 31 萬）"],
           ]}
         />
+        <TriangleCalc title="自己試算：三角型 vs 其他配置" note="可改成自己的金額與價位；預設值同投影片的例子。" />
 
         <H3 slide="3-3L">三角型：前提與風險</H3>
         <Cards items={[

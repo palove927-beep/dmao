@@ -594,8 +594,9 @@ export default function StockDetail({ ticker }: { ticker: string }) {
               </div>
             )}
 
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            {/* 手機寬度放不下一排時換行（倒數文字「54 秒後可重新抓取」會把按鈕擠出畫面） */}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px 12px" }}>
                 <div style={{ display: "flex" }}>
                   {dateRanges.map((r, i) => (
                     <button
@@ -622,7 +623,7 @@ export default function StockDetail({ ticker }: { ticker: string }) {
                     `${formatDateFull(prices[0].date)} – ${formatDateFull(prices[prices.length - 1].date)}`}
                 </div>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>
                 <button
                   onClick={() => { setRefreshing(true); fetchData(true); setQuoteTick((t) => t + 1); }}
                   disabled={refreshing || cooldownLeft > 0}
@@ -846,6 +847,7 @@ export default function StockDetail({ ticker }: { ticker: string }) {
                 ticker={ticker}
                 price={allPrices[allPrices.length - 1].close}
                 short10={allPrices.length >= 10 ? allPrices.slice(-10).reduce((a, p) => a + p.close, 0) / 10 : null}
+                high1y={Math.max(...allPrices.map((p) => p.close))}
                 currency={data.currency ?? "TWD"}
               />
             )}
