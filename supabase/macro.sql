@@ -4,6 +4,8 @@
 create table if not exists macro_prices (
   key text not null,            -- 對應 src/lib/macro.ts 的 MACRO_INSTRUMENTS.key（如 sox、vix）；
                                 -- flag_nsf 是儀表板「國安基金進場」手動開關（close 1 進場、0 結束）
+                                -- flag_no_watch 是「當天有沒有觀察類股」的手動標記（close 1 沒有、0 有）
+                                -- mkt_margin_ratio／mkt_margin_amt／mkt_limit_down／mkt_limit_up 是上市＋上櫃融資維持率與漲跌停家數
   date date not null,           -- 交易日（交易所當地日期）
   close numeric not null,
   updated_at timestamptz default now(),

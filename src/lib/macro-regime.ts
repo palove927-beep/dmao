@@ -120,6 +120,40 @@ export const MARGIN_TIERS = [
 ] as const;
 export const marginTier = (r: number) => MARGIN_TIERS.find((t) => r <= t.max)!;
 
+// ④ 連續無觀察類股（2-3T、3-1L）：編輯每個交易日手動標記當天有沒有觀察類股
+export type NoWatchRecord = { date: string; none: boolean };
+export type NoWatchStats = {
+  streak: number; // 從最新一筆往回，連續標記「沒有」的天數
+  month: number; // 本月（台灣時間）標記「沒有」的次數
+  lastDate: string | null; // 最新一筆標記的日期
+};
+
+// records：新到舊
+export function noWatchStats(records: NoWatchRecord[], today: string): NoWatchStats {
+  let streak = 0;
+  for (const r of records) {
+    if (!r.none) break;
+    streak++;
+  }
+  const ym = today.slice(0, 7);
+  const month = records.filter((r) => r.none && r.date.startsWith(ym)).length;
+  return { streak, month, lastDate: records[0]?.date ?? null };
+}
+
+// 3-1L：當月出現次數與對應動作
+export function noWatchAction(month: number): string {
+  if (month >= 5) return "第 5 次：當日配置（通常已是極端恐慌）";
+  if (month >= 3) return `第 ${month} 次：保持追蹤，月底可以開始分批配置`;
+  if (month === 2) return "第 2 次：開始檢視要配置的 ETF 走勢與位階";
+  if (month === 1) return "第 1 次：提高注意力";
+  return "本月尚未出現";
+}
+
+// 亮燈門檻（本站自訂）：連續 3 天以上，或本月第 3 次以上
+export const NO_WATCH_STREAK = 3;
+export const NO_WATCH_MONTH = 3;
+export const noWatchHot = (n: NoWatchStats | null) => !!n && (n.streak >= NO_WATCH_STREAK || n.month >= NO_WATCH_MONTH);
+
 // 跌停家數「極端」的門檻（本站自訂，課程未給數字）：上市＋上櫃股票跌停 200 家以上
 // （2025/4/8 為 770 家：上市 421、上櫃 349）
 export const LIMIT_DOWN_EXTREME = 200;
@@ -144,7 +178,9 @@ export function vixTier(v: number): string {
 }
 
 // 3-1O 警示燈清單：① 定位 ② 位置 ③ 壓力 ④ 情緒 ⑤ 外部（官方）
-export function marketLights(regime: Regime | null, q: Record<string, MacroQuote>, nsf: NsfState | null, chips: ChipDay[] = []): Light[] {
+export function marketLights(
+  regime: Regime | null, q: Record<string, MacroQuote>, nsf: NsfState | null, chips: ChipDay[] = [], noWatch: NoWatchStats | null = null,
+): Light[] {
   const tw = regime?.twii ?? null;
   const lines = regime?.lines ?? null;
 
@@ -171,16 +207,26 @@ export function marketLights(regime: Regime | null, q: Record<string, MacroQuote
     ? { no: "③", name: "壓力（籌碼）", on: ratio <= 150, value: `融資維持率 ${ratio.toFixed(1)}%`, detail: `${marginTier(ratio).state}（${c!.date.slice(5)}）` }
     : { no: "③", name: "壓力（籌碼）", on: null, value: "資料不足", detail: "大盤融資維持率讀取失敗" };
 
-  // 情緒：VIX 升破 30，或跌停家數極端
+  // 情緒：VIX 升破 30、跌停家數極端，或連續多日無觀察類股
   const vix = q.vix?.price ?? null;
   const down = c?.limitDown ?? null;
   const downHot = down != null && down >= LIMIT_DOWN_EXTREME;
   const downText = down != null ? `跌停 ${down} 家` : null;
-  const l4: Light = vix != null || down != null
+  const nwHot = noWatchHot(noWatch);
+  const nwText = noWatch && (noWatch.streak > 0 || noWatch.month > 0)
+    ? `連續 ${noWatch.streak} 天無觀察類股（本月 ${noWatch.month} 次）`
+    : noWatch ? "近期有觀察類股" : null;
+  const vixOn = vix != null && vix > 30;
+  const hot = [vixOn ? `VIX ${vix!.toFixed(2)}` : null, downHot ? downText : null, nwHot ? (noWatch!.streak >= NO_WATCH_STREAK ? `連續 ${noWatch!.streak} 天無觀察類股` : `本月第 ${noWatch!.month} 次無觀察類股`) : null].filter(Boolean);
+  const l4: Light = vix != null || down != null || noWatch != null
     ? {
-        no: "④", name: "情緒（廣度）", on: (vix != null && vix > 30) || downHot,
-        value: [vix != null ? `VIX ${vix.toFixed(2)}` : null, downHot ? downText : null].filter(Boolean).join("・"),
-        detail: [vix != null ? vixTier(vix) : "VIX 讀取失敗", !downHot && downText ? downText : null].filter(Boolean).join("；"),
+        no: "④", name: "情緒（廣度）", on: vixOn || downHot || nwHot,
+        value: hot.length ? hot.join("・") : vix != null ? `VIX ${vix.toFixed(2)}` : downText ?? nwText ?? "-",
+        detail: [
+          vix != null ? vixTier(vix) : "VIX 讀取失敗",
+          !downHot ? downText : null,
+          nwText,
+        ].filter(Boolean).join("；"),
       }
     : { no: "④", name: "情緒（廣度）", on: null, value: "-", detail: "VIX、跌停家數讀取失敗" };
 

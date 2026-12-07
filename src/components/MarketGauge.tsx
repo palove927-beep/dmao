@@ -4,52 +4,60 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { MacroQuote } from "@/lib/macro";
 import {
-  ARROW, LIMIT_DOWN_EXTREME, MARGIN_TIERS, STAGES, ZONES, lightsVerdict, marginTier, marketLights, type ChipDay, type NsfState, type Regime, type WaterTemp, type WaterZone,
+  ARROW, LIMIT_DOWN_EXTREME, MARGIN_TIERS, STAGES, ZONES, lightsVerdict, marginTier, marketLights, noWatchAction, noWatchHot, NO_WATCH_MONTH, NO_WATCH_STREAK, type ChipDay, type NoWatchRecord, type NoWatchStats, type NsfState, type Regime, type WaterTemp, type WaterZone,
 } from "@/lib/macro-regime";
 
 type NsfResp = NsfState & { records: { date: string; active: boolean }[]; canEdit: boolean };
+type NoWatchResp = NoWatchStats & { records: NoWatchRecord[]; canEdit: boolean };
 
 const fmt = (v: number | null | undefined) => (v == null ? "-" : Math.round(v).toLocaleString("en-US"));
 const pct = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
 const todayTw = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 const ZONE_ORDER: WaterZone[] = ["boil", "hot", "warm", "cold", "ice"];
 
-// 3-1「市場氛圍儀表板」：五格警示燈＋水溫五區＋長週期均線位階，國安基金由編輯手動標記
-export default function MarketGauge({ regime, quotes, chips }: { regime: Regime | null; quotes: Record<string, MacroQuote>; chips: ChipDay[] }) {
-  const [nsf, setNsf] = useState<NsfResp | null>(null);
-  const [nsfError, setNsfError] = useState<string | null>(null);
-  const [date, setDate] = useState(todayTw);
+// 手動標記（國安基金、觀察類股）共用：讀取與送出
+function useFlagApi<T>(url: string) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const j = await (await fetch("/api/macro/nsf", { cache: "no-store" })).json();
+        const j = await (await fetch(url, { cache: "no-store" })).json();
         if (cancelled) return;
-        if (j.ok) { setNsf(j); setNsfError(null); } else setNsfError(j.error ?? "讀取失敗");
+        if (j.ok) { setData(j); setError(null); } else setError(j.error ?? "讀取失敗");
       } catch {
-        if (!cancelled) setNsfError("讀取失敗");
+        if (!cancelled) setError("讀取失敗");
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [url]);
 
   const save = async (body: Record<string, unknown>) => {
     setBusy(true);
     try {
-      const j = await (await fetch("/api/macro/nsf", {
+      const j = await (await fetch(url, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       })).json();
-      if (j.ok) { setNsf(j); setNsfError(null); } else setNsfError(j.error ?? "儲存失敗");
+      if (j.ok) { setData(j); setError(null); } else setError(j.error ?? "儲存失敗");
     } catch {
-      setNsfError("儲存失敗");
+      setError("儲存失敗");
     } finally {
       setBusy(false);
     }
   };
+  return { data, error, busy, save };
+}
 
-  const lights = marketLights(regime, quotes, nsf, chips);
+// 3-1「市場氛圍儀表板」：五格警示燈＋水溫五區＋長週期均線位階；國安基金、觀察類股由編輯手動標記
+export default function MarketGauge({ regime, quotes, chips }: { regime: Regime | null; quotes: Record<string, MacroQuote>; chips: ChipDay[] }) {
+  const { data: nsf, error: nsfError, busy, save } = useFlagApi<NsfResp>("/api/macro/nsf");
+  const nw = useFlagApi<NoWatchResp>("/api/macro/nowatch");
+  const [date, setDate] = useState(todayTw);
+
+  const lights = marketLights(regime, quotes, nsf, chips, nw.data);
   const lit = lights.filter((l) => l.on).length;
   const judged = lights.filter((l) => l.on !== null).length;
   const verdict = lightsVerdict(lit);
@@ -120,6 +128,8 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
 
         <Chips chips={chips} />
 
+        <NoWatch api={nw} />
+
         <div className="mg-box">
           <div className="mg-box-title">⑤ 國安基金（手動標記）</div>
           {nsf ? (
@@ -156,9 +166,58 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
       </div>
 
       <div className="mg-note">
-        ④ 連續無觀察類股、② 權值 100 大落入長均的比例尚未納入。判讀方式見
+        ② 權值 100 大落入長均的比例尚未納入。判讀方式見
         <Link href="/atypical#s3-1">非常態投資筆記 3-1</Link>。
       </div>
+    </div>
+  );
+}
+
+// ④ 連續無觀察類股（2-3T、3-1L），編輯每個交易日手動標記
+function NoWatch({ api }: { api: ReturnType<typeof useFlagApi<NoWatchResp>> }) {
+  const { data: d, error, busy, save } = api;
+  const [date, setDate] = useState(todayTw);
+  const hot = noWatchHot(d);
+  const marked = d?.records.find((r) => r.date === date);
+  return (
+    <div className="mg-box">
+      <div className="mg-box-title">④ 觀察類股（手動標記）</div>
+      {d ? (
+        <>
+          <div className="mg-nw">
+            <div><span>連續無觀察類股</span><b className={d.streak >= NO_WATCH_STREAK ? "hot" : ""}>{d.streak}</b> 天</div>
+            <div><span>本月出現次數</span><b className={d.month >= NO_WATCH_MONTH ? "hot" : ""}>{d.month}</b> 次</div>
+          </div>
+          <div className={`mg-nw-act ${hot ? "on" : ""}`}>{noWatchAction(d.month)}</div>
+          {d.canEdit && (
+            <div className="mg-nsf-edit">
+              <input type="date" value={date} max={todayTw()} onChange={(e) => setDate(e.target.value)} />
+              <button disabled={busy || !date} onClick={() => save({ date, none: true })}>沒有觀察類股</button>
+              <button disabled={busy || !date} onClick={() => save({ date, none: false })}>有觀察類股</button>
+              {marked && <span className="mg-nw-marked">已標記：{marked.none ? "沒有" : "有"}</span>}
+            </div>
+          )}
+          {d.records.length > 0 ? (
+            <ul className="mg-nsf-log">
+              {d.records.map((r) => (
+                <li key={r.date}>
+                  <span>{r.date}</span>
+                  <span className={r.none ? "in" : "out"}>{r.none ? "沒有觀察類股" : "有觀察類股"}</span>
+                  {d.canEdit && (
+                    <button className="mg-del" disabled={busy} title="刪除這筆紀錄"
+                      onClick={() => { if (confirm(`刪除 ${r.date} 的紀錄？`)) save({ date: r.date, remove: true }); }}>×</button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : <div className="mg-note">還沒有標記紀錄。</div>}
+          <div className="mg-note">
+            觀察類股：當天帶量突破、創短期新高的族群或個股。連續天數依標記紀錄計算（從最新一筆往回數），沒標記的交易日不計入；
+            連續 {NO_WATCH_STREAK} 天以上或本月第 {NO_WATCH_MONTH} 次以上，④ 亮燈（本站門檻）。{d.canEdit ? "" : "由編輯以上權限標記。"}
+          </div>
+        </>
+      ) : <div className="mg-note">{error ?? "載入中…"}</div>}
+      {d && error && <div className="mg-err">{error}</div>}
     </div>
   );
 }
@@ -241,6 +300,13 @@ const CSS = `
 .mg-tiers span { font-size:11px; border:1px solid; border-radius:999px; padding:0 8px; opacity:.55; }
 .mg-tiers span.hit { opacity:1; font-weight:700; }
 .mg-chips th { font-size:11px; color:#9ca3af; font-weight:400; text-align:left; }
+.mg-nw { display:flex; gap:18px; flex-wrap:wrap; font-size:13px; color:#374151; }
+.mg-nw span { display:block; font-size:11px; color:#9ca3af; }
+.mg-nw b { font-size:22px; font-variant-numeric:tabular-nums; margin-right:2px; }
+.mg-nw b.hot { color:#dc2626; }
+.mg-nw-act { margin-top:6px; font-size:13px; border-radius:8px; padding:6px 10px; background:#f1f5f9; color:#1f2937; }
+.mg-nw-act.on { background:#fef2f2; color:#b91c1c; font-weight:600; }
+.mg-nw-marked { font-size:12px; color:#6b7280; align-self:center; }
 .mg-lights { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
 .mg-light { border:1px solid #e5e7eb; border-radius:10px; padding:8px 10px; background:#f9fafb; }
 .mg-light.on { background:#fef2f2; border-color:#fca5a5; }

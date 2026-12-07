@@ -410,31 +410,33 @@ export async function fetchTwiiMonthly(): Promise<PriceRow[]> {
   return rows;
 }
 
-// 國安基金進場的手動開關：存在 macro_prices（key = flag_nsf），每次切換記一筆，
-// date 是進場／結束的日期，close = 1 進場、0 結束；最新一筆就是目前狀態
+// 手動標記的旗標：存在 macro_prices，一天一筆，close = 1／0
+//   flag_nsf：國安基金進場（1 進場、0 結束；最新一筆就是目前狀態）
+//   flag_no_watch：當天有沒有觀察類股（1 沒有、0 有）
 export const NSF_KEY = "flag_nsf";
-export type NsfRecord = { date: string; active: boolean };
+export const NO_WATCH_KEY = "flag_no_watch";
+export type FlagRecord = { date: string; on: boolean };
 
-export async function loadNsf(): Promise<NsfRecord[]> {
+export async function loadFlag(key: string, limit = 50): Promise<FlagRecord[]> {
   const { data, error } = await getSupabase()
     .from("macro_prices")
     .select("date, close")
-    .eq("key", NSF_KEY)
+    .eq("key", key)
     .order("date", { ascending: false })
-    .limit(50);
+    .limit(limit);
   if (error) throw new Error(error.message);
-  return (data ?? []).map((r) => ({ date: r.date as string, active: Number(r.close) === 1 }));
+  return (data ?? []).map((r) => ({ date: r.date as string, on: Number(r.close) === 1 }));
 }
 
-export async function setNsf(date: string, active: boolean) {
+export async function setFlag(key: string, date: string, on: boolean) {
   const { error } = await getSupabase()
     .from("macro_prices")
-    .upsert({ key: NSF_KEY, date, close: active ? 1 : 0, updated_at: new Date().toISOString() }, { onConflict: "key,date" });
+    .upsert({ key, date, close: on ? 1 : 0, updated_at: new Date().toISOString() }, { onConflict: "key,date" });
   if (error) throw new Error(error.message);
 }
 
-export async function deleteNsf(date: string) {
-  const { error } = await getSupabase().from("macro_prices").delete().eq("key", NSF_KEY).eq("date", date);
+export async function deleteFlag(key: string, date: string) {
+  const { error } = await getSupabase().from("macro_prices").delete().eq("key", key).eq("date", date);
   if (error) throw new Error(error.message);
 }
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canEdit, requireEditor, requireUser } from "@/lib/editor-auth";
-import { deleteNsf, loadNsf, setNsf } from "@/lib/macro-store";
+import { NSF_KEY, deleteFlag, loadFlag, setFlag } from "@/lib/macro-store";
 
 // 市場氛圍儀表板 ⑤「國安基金進場」的手動開關。
 // 讀取：登入即可；切換、刪除紀錄：編輯以上
@@ -10,7 +10,7 @@ const isDate = (v: unknown): v is string =>
   typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
 
 async function state(editable: boolean) {
-  const records = await loadNsf();
+  const records = (await loadFlag(NSF_KEY)).map((r) => ({ date: r.date, active: r.on }));
   const latest = records[0];
   return {
     ok: true,
@@ -41,8 +41,8 @@ export async function POST(req: NextRequest) {
   const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
   if (body.date > today) return NextResponse.json({ ok: false, error: "不能記未來的日期" }, { status: 400 });
   try {
-    if (body.remove === true) await deleteNsf(body.date);
-    else if (typeof body.active === "boolean") await setNsf(body.date, body.active);
+    if (body.remove === true) await deleteFlag(NSF_KEY, body.date);
+    else if (typeof body.active === "boolean") await setFlag(NSF_KEY, body.date, body.active);
     else return NextResponse.json({ ok: false, error: "缺少 active" }, { status: 400 });
     return NextResponse.json(await state(true));
   } catch (e) {
