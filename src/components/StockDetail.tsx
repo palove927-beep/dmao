@@ -9,6 +9,7 @@ import { annotationKeywords, renderParagraph } from "@/lib/highlight";
 import { stockNameOr } from "@/lib/stock-name";
 import { findMacro } from "@/lib/macro";
 import MacroSignalPanel from "@/components/MacroSignalPanel";
+import LongMaPanel from "@/components/LongMaPanel";
 import type { TrackQuote } from "@/app/api/track/route";
 import {
   ComposedChart, Bar, BarChart, Cell, AreaChart, Area, XAxis, YAxis, Tooltip,
@@ -838,6 +839,16 @@ export default function StockDetail({ ticker }: { ticker: string }) {
               </span>
               <span>共 {prices.length} 筆資料（{allPrices.length} 筆總計）</span>
             </div>
+
+            {/* 長週期均線位階＋菱型／三角型分批參考價（3-3） */}
+            {!findMacro(ticker) && allPrices.length > 0 && (
+              <LongMaPanel
+                ticker={ticker}
+                price={allPrices[allPrices.length - 1].close}
+                short10={allPrices.length >= 10 ? allPrices.slice(-10).reduce((a, p) => a + p.close, 0) / 10 : null}
+                currency={data.currency ?? "TWD"}
+              />
+            )}
 
             {annotationSection}
           </>
