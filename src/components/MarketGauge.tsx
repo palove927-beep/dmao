@@ -1,56 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useJsonApi, type NoWatchResp, type NsfResp } from "@/components/useJsonApi";
+import SignalChecks from "@/components/SignalChecks";
 import Link from "next/link";
 import type { MacroQuote } from "@/lib/macro";
 import {
-  ARROW, LIMIT_DOWN_EXTREME, MARGIN_TIERS, STAGES, ZONES, lightsVerdict, marginTier, marketLights, noWatchAction, noWatchHot, NO_WATCH_MONTH, NO_WATCH_STREAK, type ChipDay, breadthWeak, type NoWatchRecord, type NoWatchStats, type NsfState, type Top100, TOP100_LIT_PCT, type Regime, type WaterTemp, type WaterZone,
+  ARROW, LIMIT_DOWN_EXTREME, NEAR_5Y_PCT, marketSnap, otcYear, triangleSignals, MARGIN_TIERS, STAGES, ZONES, lightsVerdict, marginTier, marketLights, noWatchAction, noWatchHot, NO_WATCH_MONTH, NO_WATCH_STREAK, type ChipDay, breadthWeak, type Top100, TOP100_LIT_PCT, type Regime, type WaterTemp, type WaterZone,
 } from "@/lib/macro-regime";
 import { BATCH_TEXT } from "@/lib/long-ma";
 
-type NsfResp = NsfState & { records: { date: string; active: boolean }[]; canEdit: boolean };
-type NoWatchResp = NoWatchStats & { records: NoWatchRecord[]; canEdit: boolean };
 
 const fmt = (v: number | null | undefined) => (v == null ? "-" : Math.round(v).toLocaleString("en-US"));
 const pct = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
 const todayTw = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 const ZONE_ORDER: WaterZone[] = ["boil", "hot", "warm", "cold", "ice"];
-
-// 讀取（GET）與送出（POST）JSON；國安基金、觀察類股的手動標記與權值 100 大共用
-function useJsonApi<T>(url: string) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const j = await (await fetch(url, { cache: "no-store" })).json();
-        if (cancelled) return;
-        if (j.ok) { setData(j); setError(null); } else setError(j.error ?? "讀取失敗");
-      } catch {
-        if (!cancelled) setError("讀取失敗");
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [url]);
-
-  const save = async (body: Record<string, unknown>) => {
-    setBusy(true);
-    try {
-      const j = await (await fetch(url, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-      })).json();
-      if (j.ok) { setData(j); setError(null); } else setError(j.error ?? "儲存失敗");
-    } catch {
-      setError("儲存失敗");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { data, error, busy, save };
-}
 
 // 3-1「市場氛圍儀表板」：五格警示燈＋水溫五區＋長週期均線位階；國安基金、觀察類股由編輯手動標記
 export default function MarketGauge({ regime, quotes, chips }: { regime: Regime | null; quotes: Record<string, MacroQuote>; chips: ChipDay[] }) {
@@ -64,6 +28,8 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
   const judged = lights.filter((l) => l.on !== null).length;
   const verdict = lightsVerdict(lit);
   const lines = regime?.lines ?? null;
+  const snap = marketSnap(regime, quotes, chips, nsf, nw.data, lights);
+  const otc = otcYear(quotes);
 
   return (
     <div className="mg">
@@ -127,7 +93,21 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
                   <div><b>{lines.batch != null ? BATCH_TEXT[lines.batch] : "-"}</b></div>
                 </div>
               )}
-              <div className="mg-note">月 K 收盤平均（未還原）。三角型要兩個條件同時看（3-3N）：跌幅 -30%＋兩年～五年線 → 20%、-40%＋五年～十年線 → 30%、-40% 以上＋十年線以下 → 50%。</div>
+              {otc && (
+                <div className={`mg-otc ${otc.below ? "on" : ""}`}>
+                  櫃買 {fmt(otc.price)}／年線 {fmt(otc.ma)}（{pct(otc.dev)}）：{otc.below ? "已跌破年線，市場內部可能已經冷掉" : "仍在年線之上"}（3-1I：加權和櫃買要同時看）
+                </div>
+              )}
+              <div className="mg-sigs">
+                <div className="mg-sigs-title">3-3H 三角型各批的訊號（對照儀表板現況）</div>
+                {triangleSignals(snap, lines.stage).map((items, i) => (
+                  <SignalChecks key={i} items={items} title={["第一批 20%：訊號浮現", "第二批 30%：續跌加碼", "第三批 50%：恐慌極點"][i]} />
+                ))}
+              </div>
+              <div className="mg-note">
+                月 K 收盤平均（未還原）。三角型要兩個條件同時看（3-3N）：跌幅 -30%＋兩年～五年線 → 20%、-40%＋五年～十年線 → 30%、-40% 以上＋十年線以下 → 50%；分批間隔再用上面 3-3H 的訊號確認（3-3I：用速度、訊號和均線決定）。
+                以下為本站自訂：下跌速度用「距近一年最高收盤」計算（課程寫「短期跌幅」、從崩跌前的高點起算）；第二、三批課程都寫 -40%，本站依均線位置區分；「接近」5 年線為 5 年線上方 {NEAR_5Y_PCT}% 以內；櫃買跌破年線也讓 ② 亮燈（3-1N 列在 ②，3-1O 未列）；「三循環集中點」以加權落入冰水區、「長週期均線到位」以跌破五年線、「五格幾乎全亮」以 4 格以上認定。
+              </div>
             </>
           ) : <div className="mg-note">加權月線讀取失敗。</div>}
           <TopDepth top={top.data} error={top.error} />
@@ -267,7 +247,7 @@ function NoWatch({ api }: { api: ReturnType<typeof useJsonApi<NoWatchResp>> }) {
           ) : <div className="mg-note">還沒有標記紀錄。</div>}
           <div className="mg-note">
             觀察類股：當天帶量突破、創短期新高的族群或個股。連續天數依標記紀錄計算（從最新一筆往回數），沒標記的交易日不計入；
-            連續 {NO_WATCH_STREAK} 天以上或本月第 {NO_WATCH_MONTH} 次以上，④ 亮燈（本站門檻）。{d.canEdit ? "" : "由編輯以上權限標記。"}
+            連續 {NO_WATCH_STREAK} 天以上或本月第 {NO_WATCH_MONTH} 次以上，④ 亮燈（本站門檻）。課程沒定義「一次」怎麼算，本站以標記一天「沒有」算一次。{d.canEdit ? "" : "由編輯以上權限標記。"}
           </div>
         </>
       ) : <div className="mg-note">{error ?? "載入中…"}</div>}
@@ -363,6 +343,11 @@ function Temp({ label, t }: { label: string; t: WaterTemp | null }) {
 }
 
 const CSS = `
+.mg-otc { margin-top:8px; font-size:12px; border-radius:8px; padding:6px 10px; background:#f1f5f9; color:#374151; }
+.mg-otc.on { background:#dcfce7; color:#166534; font-weight:600; }
+.mg-sigs { margin-top:10px; padding-top:8px; border-top:1px dashed #e5e7eb; }
+.mg-sigs-title { font-size:12px; font-weight:800; color:#1e3a5f; }
+
 .mg { border:1px solid #e5e7eb; background:#fff; border-radius:12px; padding:14px; margin:0 0 14px; }
 .mg-head { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
 .mg-title { font-weight:800; color:#1e3a5f; font-size:15px; }

@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import TriangleCalc from "@/components/TriangleCalc";
+import SignalChecks from "@/components/SignalChecks";
+import { useMarketSnapshot } from "@/components/useJsonApi";
+import { capTier, diamondSignals, triangleSignals, type MarketSnap, type SigItem, type Top100 } from "@/lib/macro-regime";
 import {
   BATCH_TEXT, ETF_STAGES, PLAIN_STAGES, STOCK_STAGES, longMa, tickerKind, triangleBatch, type LongDir, type MonthBar,
 } from "@/lib/long-ma";
@@ -48,8 +51,9 @@ export default function LongMaPanel({ ticker, price, short10, high1y, currency }
     return () => { cancelled = true; };
   }, [ticker]);
 
-  if (hidden) return null;
   const kind = tickerKind(ticker);
+  const { snap, top, topError } = useMarketSnapshot(!hidden && kind !== "otherEtf");
+  if (hidden) return null;
   const etf = kind === "index";
   const r = monthly && price != null ? longMa(monthly, price) : null;
   // 3-3N 下跌速度：距近一年最高收盤的跌幅
@@ -63,6 +67,7 @@ export default function LongMaPanel({ ticker, price, short10, high1y, currency }
         <span className="lm-title">長均位階{etf ? "・三角型配置" : kind === "stock" ? "・菱型配置" : ""}</span>
         <span className="lm-sub">月 K 收盤平均（未還原）</span>
       </div>
+      {kind === "stock" && /^\d{4}$/.test(ticker) && <CapTier code={ticker} top={top} error={topError} />}
       {!r ? (
         <div className="lm-note">{error ?? "載入中…"}</div>
       ) : (
@@ -92,8 +97,8 @@ export default function LongMaPanel({ ticker, price, short10, high1y, currency }
             <div className="lm-warn">半年前就已在五年線之下：崩跌前就已跌破 5 年線、非常態只是跌更深，可能本來就有問題（3-2D、2-2J）。「崩跌前」以半年前的月 K 判斷，為本站自訂。</div>
           )}
 
-          {etf ? <EtfTable r={r} batch={batch} currency={currency} />
-            : kind === "stock" ? <DiamondTable r={r} short10={short10} currency={currency} />
+          {etf ? <EtfTable r={r} batch={batch} currency={currency} snap={snap} />
+            : kind === "stock" ? <DiamondTable r={r} short10={short10} currency={currency} snap={snap} />
             : <div className="lm-warn">這檔不是課程列出的指數型 ETF（VT、VTI、VOO、QQQ、0050、006208）。高股息、債券、槓桿／反向、主題型 ETF，課程的三角型與菱型配置都不直接適用，這裡只列長均位階供參考（3-1D、3-3O）。</div>}
 
           {etf && r.lines.every((l) => l.ma != null) && (
@@ -114,7 +119,9 @@ export default function LongMaPanel({ ticker, price, short10, high1y, currency }
             {etf
               ? "指數型 ETF 越跌越買、底部最重（20／30／50）；下跌速度與跌破的長均要同時看（3-3N），每往下一批，都要對應到更極端的狀況。"
               : kind === "stock" ? "個股主力壓中段（20／50／30），避開不可測的最低點；第二批前要回頭用五大面向確認基本面加分項還在。" : ""}
-            參考價只是位階，仍需搭配市場氛圍儀表板的訊號。說明見
+            {etf ? "下跌速度用距近一年最高收盤計算；第二、三批課程都寫 -40%，本站依均線位置區分；「長週期均線到位」以跌破五年線、「三循環集中點」以加權落入冰水區認定，皆為本站自訂。" : ""}
+            {kind === "stock" ? "四訊號的「長週期均線」以落入 5～10 年線或以下、「長均附近」以 5～10 年線之間（下緣再放寬 3%）認定，為本站自訂。" : ""}
+            參考價只是位階；訊號取自<Link href="/macro">市場氛圍儀表板</Link>的現況。說明見
             <Link href="/atypical#s3-3">非常態投資筆記 3-3</Link>。
           </div>
         </>
@@ -126,7 +133,7 @@ export default function LongMaPanel({ ticker, price, short10, high1y, currency }
 type R = NonNullable<ReturnType<typeof longMa>>;
 
 // 3-3P／3-3Q：菱型三批
-function DiamondTable({ r, short10, currency }: { r: R; short10: number | null; currency: "TWD" | "USD" }) {
+function DiamondTable({ r, short10, currency, snap }: { r: R; short10: number | null; currency: "TWD" | "USD"; snap: MarketSnap | null }) {
   const y5 = r.lines[1].ma, y10 = r.lines[2].ma;
   const hi = y5 != null && y10 != null ? Math.max(y5, y10) : null;
   const lo = y5 != null && y10 != null ? Math.min(y5, y10) : null;
@@ -142,6 +149,7 @@ function DiamondTable({ r, short10, currency }: { r: R; short10: number | null; 
       ref: lo != null && hi != null ? `${fmt(lo, currency)} ～ ${fmt(hi, currency)}` : "-",
       cond: "長均附近又同時四訊號到位（長週期均線＆國安基金、融資維持率 < 140、VIX 40–60、連續沒有觀察類股），基本面加分項仍在；也可參考二手價（庫藏股均價、現增價）",
       hit: lo != null && hi != null && r.price <= hi && r.price >= lo * 0.97,
+      sigs: snap ? diamondSignals(snap, r.stage) : undefined,
     },
     {
       batch: "第三批 30%", name: "回升確認",
@@ -150,28 +158,29 @@ function DiamondTable({ r, short10, currency }: { r: R; short10: number | null; 
       hit: false,
     },
   ];
-  return <BatchTable rows={rows} />;
+  return <BatchTable rows={rows} hitLabel="價位到位" />;
 }
 
 // 3-3H／3-3I／3-3N：三角型三批（下跌速度＋跌破的長均，兩個條件同時看）
-function EtfTable({ r, batch, currency }: { r: R; batch: number | null; currency: "TWD" | "USD" }) {
+function EtfTable({ r, batch, currency, snap }: { r: R; batch: number | null; currency: "TWD" | "USD"; snap: MarketSnap | null }) {
+  const sigs = snap ? triangleSignals(snap, r.stage) : null;
   const [y2, y5, y10] = r.lines.map((l) => l.ma);
   const rows = [
-    { batch: "第一批 20%", name: "訊號浮現", ref: y2 != null ? `跌幅 -30%＋兩年線 ${fmt(y2, currency)} 以下` : "-", cond: "接近三循環集中點、VIX 升破 40、儀表板有一兩格亮起或市場開始恐慌", hit: batch === 1 },
-    { batch: "第二批 30%", name: "續跌加碼", ref: y5 != null ? `跌幅 -40%＋五年線 ${fmt(y5, currency)} 以下` : "-", cond: "VIX 破 45、融資維持率殺破 140、觀察類股連續缺席", hit: batch === 2 },
-    { batch: "第三批 50%", name: "恐慌極點", ref: y10 != null ? `跌幅 -40% 以上＋十年線 ${fmt(y10, currency)} 以下` : "-", cond: "儀表板五格幾乎全亮：長週期均線到位、融資維持率破 135、VIX 極端 50 以上、國安基金進場、三循環集中區", hit: batch === 3 },
+    { batch: "第一批 20%", name: "訊號浮現", ref: y2 != null ? `跌幅 -30%＋兩年線 ${fmt(y2, currency)} 以下` : "-", cond: "接近三循環集中點、VIX 升破 40、儀表板有一兩格亮起或市場開始恐慌", hit: batch === 1, sigs: sigs?.[0] },
+    { batch: "第二批 30%", name: "續跌加碼", ref: y5 != null ? `跌幅 -40%＋五年線 ${fmt(y5, currency)} 以下` : "-", cond: "VIX 破 45、融資維持率殺破 140、觀察類股連續缺席", hit: batch === 2, sigs: sigs?.[1] },
+    { batch: "第三批 50%", name: "恐慌極點", ref: y10 != null ? `跌幅 -40% 以上＋十年線 ${fmt(y10, currency)} 以下` : "-", cond: "儀表板五格幾乎全亮：長週期均線到位、融資維持率破 135、VIX 極端 50 以上、國安基金進場、三循環集中區", hit: batch === 3, sigs: sigs?.[2] },
   ];
   return <BatchTable rows={rows} />;
 }
 
-function BatchTable({ rows }: { rows: { batch: string; name: string; ref: string; cond: string; hit: boolean }[] }) {
+function BatchTable({ rows, hitLabel = "跌幅＋均線到位" }: { hitLabel?: string; rows: { batch: string; name: string; ref: string; cond: string; hit: boolean; sigs?: SigItem[] }[] }) {
   return (
     <div className="lm-batches">
       {rows.map((x) => (
         <div key={x.batch} className={`lm-batch ${x.hit ? "hit" : ""}`}>
-          <div className="lm-b1"><b>{x.batch}</b><span className="lm-bname">{x.name}</span>{x.hit && <span className="lm-hit">目前位階</span>}</div>
+          <div className="lm-b1"><b>{x.batch}</b><span className="lm-bname">{x.name}</span>{x.hit && <span className="lm-hit">{hitLabel}</span>}</div>
           <div className="lm-ref">{x.ref}</div>
-          <div className="lm-cond">{x.cond}</div>
+          <div className="lm-cond">{x.cond}{x.sigs && <SignalChecks items={x.sigs} title="現況" />}</div>
         </div>
       ))}
     </div>
@@ -205,7 +214,24 @@ const CSS = `
   .lm-b1 { flex-direction:row; flex-wrap:wrap; align-items:baseline; gap:2px 8px; }
 }
 .lm-cond { color:#374151; }
+.lm-tier { font-size:13px; margin:-2px 0 10px; color:#1f2937; display:flex; flex-wrap:wrap; gap:2px 10px; align-items:baseline; }
+.lm-tier b { color:#1e3a5f; }
+.lm-tier span { font-size:12px; color:#6b7280; }
+.lm-tier.na { color:#9ca3af; }
 .lm-note { font-size:12px; color:#6b7280; margin-top:8px; line-height:1.6; }
 .lm-note a { color:#1a56db; text-decoration:none; margin:0 4px; }
 @media (max-width:480px) { .lm-line-ma { font-size:14px; } }
 `;
+
+// 3-2G 市值分層：上市＋上櫃普通股市值排名（與儀表板權值 100 大同一份名單）
+function CapTier({ code, top, error }: { code: string; top: Top100 | null; error: string | null }) {
+  if (!top) return error ? null : <div className="lm-tier na">市值分層讀取中…</div>;
+  const s = top.stocks.find((x) => x.code === code);
+  const t = capTier(s?.rank ?? null);
+  return (
+    <div className="lm-tier">
+      <b>{s ? `市值第 ${s.rank} 名・` : ""}{t.label}</b>（3-2G 配置比重 {t.weight}）
+      <span>可用選股邏輯（3-2J）：{t.logic}</span>
+    </div>
+  );
+}

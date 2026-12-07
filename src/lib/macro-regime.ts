@@ -138,7 +138,7 @@ export const breadthWeak = (c: ChipDay) => c.twiiChg != null && c.twiiChg > 0 &&
 // 3-1J：融資維持率層級
 export const MARGIN_TIERS = [
   { max: 130, label: "130% 以下", state: "強制斷頭、系統性賣壓", meaning: "最強反向布局點，需要極大勇氣", color: "#dc2626" },
-  { max: 140, label: "140% 以下", state: "接近追繳區、多殺多風險升高", meaning: "重要布局窗口", color: "#ea580c" },
+  { max: 140, label: "140% 以下", state: "接近追繳區、多殺多風險升高", meaning: "重要布局窗口，條件越嚴勝率越高、次數越少", color: "#ea580c" },
   { max: 150, label: "150% 以下", state: "融資戶開始承壓", meaning: "開始關注、可準備", color: "#eab308" },
   // 課程只有「166% 以上」與「150% 以下」，中間這段為本站自訂
   { max: 166, label: "150～166%", state: "融資戶壓力不大（本站自訂區間）", meaning: "正常觀察", color: "#65a30d" },
@@ -205,6 +205,80 @@ export type Light = {
 
 const pct = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
 
+// ② 「接近」5 年線：5 年線上方 5% 以內（本站自訂，3-1O 只寫「接近或跌破」）
+export const NEAR_5Y_PCT = 5;
+
+// 櫃買與年線（240 日均線）
+export function otcYear(q: Record<string, MacroQuote>): { price: number; ma: number; dev: number; below: boolean } | null {
+  const o = q.twoii;
+  if (o?.price == null || o.ma240 == null) return null;
+  return { price: o.price, ma: o.ma240, dev: ((o.price - o.ma240) / o.ma240) * 100, below: o.price < o.ma240 };
+}
+
+// 3-3H 三角型、3-3P 菱型第二批要對照的市場訊號（取自儀表板現況）
+export type MarketSnap = {
+  zone: WaterZone | null; vix: number | null; ratio: number | null;
+  noWatch: NoWatchStats | null; nsf: boolean | null; lit: number; judged: number;
+};
+export type SigItem = { label: string; hit: boolean | null; value: string };
+
+export function marketSnap(
+  regime: Regime | null, q: Record<string, MacroQuote>, chips: ChipDay[], nsf: NsfState | null, noWatch: NoWatchStats | null, lights: Light[],
+): MarketSnap {
+  return {
+    zone: regime?.twii?.zone ?? null,
+    vix: q.vix?.price ?? null,
+    ratio: chips[0]?.marginRatio ?? null,
+    noWatch,
+    nsf: nsf ? nsf.active : null,
+    lit: lights.filter((l) => l.on).length,
+    judged: lights.filter((l) => l.on !== null).length,
+  };
+}
+
+const sigVix = (s: MarketSnap, label: string, hit: (v: number) => boolean): SigItem =>
+  ({ label, hit: s.vix == null ? null : hit(s.vix), value: s.vix == null ? "-" : `VIX ${s.vix.toFixed(2)}` });
+const sigRatio = (s: MarketSnap, t: number): SigItem =>
+  ({ label: `融資維持率 < ${t}%`, hit: s.ratio == null ? null : s.ratio < t, value: s.ratio == null ? "-" : `${s.ratio.toFixed(1)}%` });
+const sigNoWatch = (s: MarketSnap, label: string): SigItem =>
+  ({ label, hit: s.noWatch == null ? null : noWatchHot(s.noWatch), value: s.noWatch == null ? "-" : `連續 ${s.noWatch.streak} 天、本月 ${s.noWatch.month} 次` });
+const sigNsf = (s: MarketSnap): SigItem =>
+  ({ label: "國安基金進場", hit: s.nsf, value: s.nsf == null ? "-" : s.nsf ? "進場中" : "未進場" });
+const sigIce = (s: MarketSnap, label: string): SigItem =>
+  ({ label, hit: s.zone == null ? null : s.zone === "ice", value: s.zone == null ? "-" : `加權${ZONES[s.zone].label}` });
+const sigLit = (s: MarketSnap, n: number, label: string): SigItem =>
+  ({ label, hit: s.judged ? s.lit >= n : null, value: s.judged ? `${s.lit}/${s.judged} 格亮` : "-" });
+const STAGE_TEXT = ["兩年線之上", "兩年～五年線", "五年～十年線", "十年線以下"] as const;
+
+// 3-3H 三角型三批的訊號；maStage：標的本身的長均位階（「長週期均線到位」以跌破五年線認定，本站自訂）
+export function triangleSignals(s: MarketSnap, maStage: 0 | 1 | 2 | 3 | null): [SigItem[], SigItem[], SigItem[]] {
+  return [
+    [sigIce(s, "接近三循環集中點（加權冰水區）"), sigVix(s, "VIX 升破 40", (v) => v > 40), sigLit(s, 1, "儀表板有一兩格亮起")],
+    [sigVix(s, "VIX 破 45", (v) => v > 45), sigRatio(s, 140), sigNoWatch(s, "觀察類股連續缺席")],
+    [
+      sigLit(s, 4, "儀表板五格幾乎全亮（4 格以上）"),
+      { label: "長週期均線到位（跌破五年線）", hit: maStage == null ? null : maStage >= 2, value: maStage == null ? "-" : STAGE_TEXT[maStage] },
+      sigRatio(s, 135), sigVix(s, "VIX 極端 50 以上", (v) => v >= 50), sigNsf(s), sigIce(s, "三循環集中區（加權冰水區）"),
+    ],
+  ];
+}
+
+// 3-3P 菱型第二批的四個訊號：長週期均線＆國安基金、融資維持率 < 140、VIX 40–60、連續沒有觀察類股
+export function diamondSignals(s: MarketSnap, maStage: 0 | 1 | 2 | 3 | null): SigItem[] {
+  return [
+    { label: "長週期均線（落入 5～10 年線或以下）", hit: maStage == null ? null : maStage >= 2, value: maStage == null ? "-" : STAGE_TEXT[maStage] },
+    sigNsf(s), sigRatio(s, 140), sigVix(s, "VIX 40–60", (v) => v >= 40), sigNoWatch(s, "連續沒有觀察類股"),
+  ];
+}
+
+// 3-2G 市值分層與配置比重；3-2J 各層可用的選股邏輯
+export const CAP_TIERS = [
+  { label: "前 50 大", weight: "50%", logic: "權值股（地基）、成長股（攻）、高殖利率股（守）、股價淨值 < 1（價值區間）" },
+  { label: "51–100 大", weight: "30%", logic: "成長股（攻）、高殖利率股（守）、股價淨值 < 1（價值區間）" },
+  { label: "100 大以後", weight: "20%", logic: "成長股（攻）、股價淨值 < 1（價值區間）" },
+] as const;
+export const capTier = (rank: number | null) => CAP_TIERS[rank == null ? 2 : rank <= 50 ? 0 : rank <= 100 ? 1 : 2];
+
 // 3-1K：VIX 區間與 ETF 配置意義
 export function vixTier(v: number): string {
   if (v > 60) return "極度罕見的崩跌：歷史級的配置窗口";
@@ -229,16 +303,19 @@ export function marketLights(
       }
     : { no: "①", name: "定位（水溫）", on: null, value: "資料不足", detail: "需要約一年的加權指數日線" };
 
-  // 「接近」5 年線：價格在 5 年線上方 5% 以內；或權值 100 大有 3 成以上跌破 5 年線
+  // 「接近」5 年線：價格在 5 年線上方 5% 以內（本站自訂）；或權值 100 大有 3 成以上跌破 5 年線；
+  // 或櫃買跌破年線（3-1I 加權和櫃買要同時看、3-1N 把「櫃買在年線之下」列在 ②；3-1O 未列，本站納入）
   const t5 = top100?.y5 ?? null;
   const topOn = t5?.pct != null && t5.pct >= TOP100_LIT_PCT;
   const topText = t5?.pct != null ? `權值 100 大 ${t5.count}/${t5.n} 檔（${t5.pct.toFixed(0)}%）在 5 年線下` : null;
-  const near5 = lines?.ma5y != null && lines.price <= lines.ma5y * 1.05;
-  const l2: Light = lines?.ma5y != null || topText
+  const near5 = lines?.ma5y != null && lines.price <= lines.ma5y * (1 + NEAR_5Y_PCT / 100);
+  const otc = otcYear(q);
+  const otcText = otc ? `櫃買${otc.below ? "跌破" : "在"}年線${otc.below ? "" : "之上"}（${pct(otc.dev)}）` : null;
+  const l2: Light = lines?.ma5y != null || topText || otcText
     ? {
-        no: "②", name: "位置（深度）", on: near5 || topOn,
-        value: lines?.ma5y != null ? `距 5 年線 ${pct(((lines.price - lines.ma5y) / lines.ma5y) * 100)}` : topText!,
-        detail: [lines?.stage != null ? `加權在${STAGES[lines.stage].label}` : null, lines?.ma5y != null ? topText : null].filter(Boolean).join("；"),
+        no: "②", name: "位置（深度）", on: near5 || topOn || !!otc?.below,
+        value: lines?.ma5y != null ? `距 5 年線 ${pct(((lines.price - lines.ma5y) / lines.ma5y) * 100)}` : (topText ?? otcText!),
+        detail: [lines?.stage != null ? `加權在${STAGES[lines.stage].label}` : null, lines?.ma5y != null ? topText : null, otcText].filter(Boolean).join("；"),
       }
     : { no: "②", name: "位置（深度）", on: null, value: "資料不足", detail: "需要加權指數十年月線" };
 
