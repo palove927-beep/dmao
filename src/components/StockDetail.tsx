@@ -847,7 +847,7 @@ export default function StockDetail({ ticker }: { ticker: string }) {
                 ticker={ticker}
                 price={allPrices[allPrices.length - 1].close}
                 short10={allPrices.length >= 10 ? allPrices.slice(-10).reduce((a, p) => a + p.close, 0) / 10 : null}
-                high1y={Math.max(...allPrices.map((p) => p.close))}
+                high1y={Math.max(...allPrices.slice(-250).map((p) => p.close))}
                 currency={data.currency ?? "TWD"}
               />
             )}

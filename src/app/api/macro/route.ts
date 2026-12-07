@@ -71,7 +71,10 @@ async function buildRegime(history: Record<string, PriceRow[]>, twPrice: number 
       // 最新一根月 K 是進行中的月份，收盤以目前價格代替
       const closes = monthly.map((r) => r.close);
       if (monthly.at(-1)!.date.slice(0, 7) === new Date().toISOString().slice(0, 7)) closes[closes.length - 1] = price;
-      lines = longLines(closes, price);
+      // 3-3N 下跌速度：近一年（約 250 個交易日）最高收盤
+      const tw = history.twii ?? [];
+      const high1y = tw.length ? Math.max(price, ...tw.slice(-250).map((r) => r.close)) : null;
+      lines = longLines(closes, price, high1y);
     }
   } catch {
     // 月線抓不到：位置燈顯示資料不足

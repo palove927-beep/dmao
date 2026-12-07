@@ -6,6 +6,7 @@ import type { MacroQuote } from "@/lib/macro";
 import {
   ARROW, LIMIT_DOWN_EXTREME, MARGIN_TIERS, STAGES, ZONES, lightsVerdict, marginTier, marketLights, noWatchAction, noWatchHot, NO_WATCH_MONTH, NO_WATCH_STREAK, type ChipDay, type NoWatchRecord, type NoWatchStats, type NsfState, type Top100, TOP100_LIT_PCT, type Regime, type WaterTemp, type WaterZone,
 } from "@/lib/macro-regime";
+import { BATCH_TEXT } from "@/lib/long-ma";
 
 type NsfResp = NsfState & { records: { date: string; active: boolean }[]; canEdit: boolean };
 type NoWatchResp = NoWatchStats & { records: NoWatchRecord[]; canEdit: boolean };
@@ -92,12 +93,12 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
           <div className="mg-box-title">① 水溫：加權與櫃買同時看</div>
           <div className="mg-zones">
             {ZONE_ORDER.map((z) => (
-              <span key={z} className="mg-zone" style={{ background: ZONES[z].color }}>{ZONES[z].label}</span>
+              <span key={z} className="mg-zone" style={{ background: ZONES[z].color, color: zoneText(z) }} title={ZONES[z].rule}>{ZONES[z].label}</span>
             ))}
           </div>
           <Temp label="加權指數" t={regime?.twii ?? null} />
           <Temp label="櫃買指數" t={regime?.twoii ?? null} />
-          <div className="mg-note">短線 10 日、中線 10 週、長線 10 月均線；方向為與上一根 K 棒的均線相比（變化 0.1% 以內視為走平）。貼近長均：±3% 以內；滾水區需高於長均 10% 以上。</div>
+          <div className="mg-note">短線 10 日、中線 10 週、長線 10 月均線；方向為與上一根 K 棒的均線相比（變化 0.1% 以內視為走平）。中間三區依 3-1H 的方向組合判斷；課程表格沒有的組合依價格位置歸到最接近的一區並標示。「貼近長均」±3% 以內、滾水區高於長均 10% 以上，為本站自訂的數字。</div>
         </div>
 
         <div className="mg-box">
@@ -118,11 +119,15 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
                 </tbody>
               </table>
               {lines.stage != null && (
-                <div className={`mg-stage s${lines.stage}`}>
-                  加權 {fmt(lines.price)} 在<b>{STAGES[lines.stage].label}</b>：{STAGES[lines.stage].batch}
+                <div className={`mg-stage s${lines.batch ?? 0}`}>
+                  <div>
+                    ① 下跌速度：距近一年高點 {lines.drawdown != null ? pct(lines.drawdown) : "-"}　
+                    ② 均線：加權 {fmt(lines.price)} 在<b>{STAGES[lines.stage].label}</b>（{STAGES[lines.stage].batch}）
+                  </div>
+                  <div><b>{lines.batch != null ? BATCH_TEXT[lines.batch] : "-"}</b></div>
                 </div>
               )}
-              <div className="mg-note">月 K 收盤平均（未還原）。三角型分批位階見 3-3I：兩年線 → 20%、五年線 → 30%、十年線以下 → 50%。</div>
+              <div className="mg-note">月 K 收盤平均（未還原）。三角型要兩個條件同時看（3-3N）：跌幅 -30%＋兩年～五年線 → 20%、-40%＋五年～十年線 → 30%、-40% 以上＋十年線以下 → 50%。</div>
             </>
           ) : <div className="mg-note">加權月線讀取失敗。</div>}
           <TopDepth top={top.data} error={top.error} />
@@ -168,7 +173,8 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
       </div>
 
       <div className="mg-note">
-        判讀方式見<Link href="/atypical#s3-1">非常態投資筆記 3-1</Link>。
+        ⑤ 國際指數「同步走弱」的門檻（費半、S&amp;P 500、那斯達克近一個月都下跌，且費半 -15% 或 S&amp;P 500／那斯達克 -5% 以上）為本站自訂，課程只寫「同步走弱」。判讀方式見
+        <Link href="/atypical#s3-1">非常態投資筆記 3-1</Link>。
       </div>
     </div>
   );
@@ -314,6 +320,9 @@ function Chips({ chips }: { chips: ChipDay[] }) {
   );
 }
 
+// 冰水區是淺藍底（同課程頁），字用深色
+const zoneText = (z: WaterZone) => (z === "ice" ? "#0c4a6e" : "#fff");
+
 function Temp({ label, t }: { label: string; t: WaterTemp | null }) {
   if (!t) return <div className="mg-temp"><b>{label}</b><span className="mg-note">資料不足</span></div>;
   const z = ZONES[t.zone];
@@ -321,8 +330,9 @@ function Temp({ label, t }: { label: string; t: WaterTemp | null }) {
     <div className="mg-temp">
       <div className="mg-temp-top">
         <b>{label}</b>
-        <span className="mg-zone" style={{ background: z.color }}>{z.label}</span>
+        <span className="mg-zone" style={{ background: z.color, color: zoneText(t.zone) }}>{z.label}</span>
         <span className="mg-temp-mean">{z.meaning}</span>
+        {!t.exact && <span className="mg-temp-inexact" title={`3-1H：${z.rule}`}>方向不完全符合，依價格位置歸類</span>}
       </div>
       <div className="mg-temp-ma">
         <span>短 {ARROW[t.short.dir]} {fmt(t.short.ma)}</span>
@@ -371,6 +381,7 @@ const CSS = `
 .mg-top-list a span { color:#9ca3af; font-size:11px; min-width:20px; text-align:right; }
 .mg-otc { font-style:normal; font-size:10px; color:#7c3aed; border:1px solid #c4b5fd; border-radius:4px; padding:0 3px; }
 .mg-top-list a b { margin-left:auto; color:#15803d; font-weight:600; font-variant-numeric:tabular-nums; }
+.mg-temp-inexact { font-size:11px; color:#b45309; background:#fef3c7; border-radius:999px; padding:0 8px; }
 .mg-lights { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
 .mg-light { border:1px solid #e5e7eb; border-radius:10px; padding:8px 10px; background:#f9fafb; }
 .mg-light.on { background:#fef2f2; border-color:#fca5a5; }

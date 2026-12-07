@@ -2,6 +2,7 @@
 // 純計算，伺服器（/api/macro）與瀏覽器（儀表板）共用。
 
 import type { MacroQuote } from "@/lib/macro";
+import { triangleBatch } from "@/lib/long-ma";
 
 export type Dir = "up" | "flat" | "down";
 export type WaterZone = "boil" | "hot" | "warm" | "cold" | "ice";
@@ -9,10 +10,10 @@ export type WaterZone = "boil" | "hot" | "warm" | "cold" | "ice";
 // 3-1G・3-1H 的五個水溫區
 export const ZONES: Record<WaterZone, { label: string; color: string; meaning: string; rule: string }> = {
   boil: { label: "滾水區", color: "#dc2626", meaning: "右側非常態", rule: "三均線全部上揚，價格在長均之上（遠）" },
-  hot: { label: "熱水區", color: "#ea580c", meaning: "偏高、市場主流", rule: "仍在長均之上" },
-  warm: { label: "溫水區", color: "#16a34a", meaning: "回溫、盤整", rule: "貼近長均" },
-  cold: { label: "冷水區", color: "#2563eb", meaning: "打底、嘗試回升", rule: "跌破長均" },
-  ice: { label: "冰水區", color: "#0284c7", meaning: "左側非常態", rule: "三均線全部下彎、價格跌破長均線" },
+  hot: { label: "熱水區", color: "#ea580c", meaning: "偏高、市場主流", rule: "長均之上、中均向上、長均向上（短均貼近）" },
+  warm: { label: "溫水區", color: "#16a34a", meaning: "回溫、盤整", rule: "貼近長均、短中均向上" },
+  cold: { label: "冷水區", color: "#2563eb", meaning: "打底、嘗試回升", rule: "長均之下、中均向上、長均向下（短均貼近）" },
+  ice: { label: "冰水區", color: "#7dd3fc", meaning: "左側非常態", rule: "三均線全部下彎、價格跌破長均線" },
 };
 
 export const ARROW: Record<Dir, string> = { up: "↑", flat: "→", down: "↓" };
@@ -31,6 +32,8 @@ export type WaterTemp = {
   mid: MaLine; // 10 週均線（中循環）
   long: MaLine; // 10 月均線（長循環）
   devLong: number; // 價格相對長均（%）
+  // 三條均線的方向是否符合 3-1H 該區的組合；不符合時（課程沒有定義的組合）依價格位置歸到最接近的一區
+  exact: boolean;
   asOf: string;
 };
 
@@ -68,13 +71,23 @@ export function waterTemp(rows: Row[]): WaterTemp | null {
   const price = rows[rows.length - 1].close;
   const devLong = ((price - long.ma) / long.ma) * 100;
   const dirs = [short.dir, mid.dir, long.dir];
+  // 3-1H：滾水、冰水是兩端（三均線同向）；熱、溫、冷看三條均線的方向組合＋價格位置
+  //   熱水：短→ 中↑ 長↑，仍在長均之上；溫水：短↑ 中↑ 長→，貼近長均；冷水：短→ 中↑ 長↓，跌破長均
+  //   「短→」是短均貼近、不限方向；「貼近長均」是 ±3% 以內（本站自訂）
+  const [s, m, l] = dirs;
   let zone: WaterZone;
+  let exact = true;
   if (dirs.every((d) => d === "down") && devLong < 0) zone = "ice";
   else if (dirs.every((d) => d === "up") && devLong >= FAR_PCT) zone = "boil";
-  else if (devLong >= NEAR_PCT) zone = "hot";
-  else if (devLong > -NEAR_PCT) zone = "warm";
-  else zone = "cold";
-  return { zone, price, short, mid, long, devLong, asOf: rows[rows.length - 1].date };
+  else if (Math.abs(devLong) < NEAR_PCT && s === "up" && m === "up" && l !== "down") zone = "warm";
+  else if (devLong > 0 && m === "up" && l === "up") zone = "hot";
+  else if (devLong < 0 && m === "up" && l === "down") zone = "cold";
+  else {
+    // 課程表格沒有的組合（例如中均向下但還沒全部下彎）：依價格位置歸到最接近的一區，並標示「方向不完全符合」
+    exact = false;
+    zone = devLong >= NEAR_PCT ? "hot" : devLong > -NEAR_PCT ? "warm" : "cold";
+  }
+  return { zone, price, short, mid, long, devLong, exact, asOf: rows[rows.length - 1].date };
 }
 
 // 3-3I：兩年／五年／十年均線（月 K）與三角型的分批位階
@@ -85,23 +98,28 @@ export type LongLines = {
   ma10y: number | null;
   // 0：兩年線之上；1：兩年～五年線（第一批 20%）；2：五年～十年線（第二批 30%）；3：十年線以下（第三批 50%）
   stage: 0 | 1 | 2 | 3 | null;
+  // 3-3N 下跌速度：距近一年最高收盤的跌幅（%）；與均線位階同時到位的批次
+  drawdown: number | null;
+  batch: 0 | 1 | 2 | 3 | null;
 };
 
 export const STAGES = [
-  { label: "兩年線之上", batch: "尚未進入三角型配置區" },
-  { label: "兩年線～五年線", batch: "三角型第一批（投入 20%）的位階" },
-  { label: "五年線～十年線", batch: "三角型第二批（投入 30%）的位階" },
-  { label: "十年線以下", batch: "三角型第三批（投入 50%）的位階" },
+  { label: "兩年線之上", batch: "均線條件尚未到位" },
+  { label: "兩年線～五年線", batch: "第一批（20%）的均線條件" },
+  { label: "五年線～十年線", batch: "第二批（30%）的均線條件" },
+  { label: "十年線以下", batch: "第三批（50%）的均線條件" },
 ] as const;
 
-export function longLines(monthly: number[], price: number): LongLines {
+export function longLines(monthly: number[], price: number, high1y: number | null = null): LongLines {
   const ma = (n: number) => (monthly.length >= n ? avg(monthly.slice(-n)) : null);
   const ma2y = ma(24), ma5y = ma(60), ma10y = ma(120);
   let stage: LongLines["stage"] = null;
   if (ma2y != null && ma5y != null && ma10y != null) {
     stage = price >= ma2y ? 0 : price >= ma5y ? 1 : price >= ma10y ? 2 : 3;
   }
-  return { price, ma2y, ma5y, ma10y, stage };
+  const drawdown = high1y != null && high1y > 0 ? Math.min(0, ((price - high1y) / high1y) * 100) : null;
+  const batch = stage != null && drawdown != null ? triangleBatch(stage, drawdown) : null;
+  return { price, ma2y, ma5y, ma10y, stage, drawdown, batch };
 }
 
 export type Regime = { twii: WaterTemp | null; twoii: WaterTemp | null; lines: LongLines | null };
@@ -115,7 +133,8 @@ export const MARGIN_TIERS = [
   { max: 130, label: "130% 以下", state: "強制斷頭、系統性賣壓", meaning: "最強反向布局點，需要極大勇氣", color: "#dc2626" },
   { max: 140, label: "140% 以下", state: "接近追繳區、多殺多風險升高", meaning: "重要布局窗口", color: "#ea580c" },
   { max: 150, label: "150% 以下", state: "融資戶開始承壓", meaning: "開始關注、可準備", color: "#eab308" },
-  { max: 166, label: "150～166%", state: "融資戶壓力不大", meaning: "正常觀察", color: "#65a30d" },
+  // 課程只有「166% 以上」與「150% 以下」，中間這段為本站自訂
+  { max: 166, label: "150～166%", state: "融資戶壓力不大（本站自訂區間）", meaning: "正常觀察", color: "#65a30d" },
   { max: Infinity, label: "166% 以上", state: "融資戶無壓力", meaning: "正常觀察，無特殊訊號", color: "#16a34a" },
 ] as const;
 export const marginTier = (r: number) => MARGIN_TIERS.find((t) => r <= t.max)!;
@@ -153,7 +172,8 @@ export function noWatchStats(records: NoWatchRecord[], today: string): NoWatchSt
 // 3-1L：當月出現次數與對應動作
 export function noWatchAction(month: number): string {
   if (month >= 5) return "第 5 次：當日配置（通常已是極端恐慌）";
-  if (month >= 3) return `第 ${month} 次：保持追蹤，月底可以開始分批配置`;
+  if (month === 4) return "第 4 次（課程未列，本站比照第 3 次）：保持追蹤，月底可以開始分批配置";
+  if (month >= 3) return "第 3 次：保持追蹤，月底可以開始分批配置";
   if (month === 2) return "第 2 次：開始檢視要配置的 ETF 走勢與位階";
   if (month === 1) return "第 1 次：提高注意力";
   return "本月尚未出現";

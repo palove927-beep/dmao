@@ -54,14 +54,44 @@ export const STOCK_STAGES = [
   "跌破 5、10 年線：先確認是一次性失真還是結構性惡化",
 ] as const;
 
+// 三角型的均線條件（只是 3-3N 兩個條件之一，另一個是下跌速度）
 export const ETF_STAGES = [
-  "兩年線之上，尚未進入三角型配置區",
-  "兩年線～五年線：三角型第一批（投入 20%）的位階",
-  "五年線～十年線：三角型第二批（投入 30%）的位階",
-  "十年線以下：三角型第三批（投入 50%）的位階",
+  "兩年線之上，均線條件尚未到位",
+  "兩年線～五年線：第一批（20%）的均線條件",
+  "五年線～十年線：第二批（30%）的均線條件",
+  "十年線以下：第三批（50%）的均線條件",
 ] as const;
 
-export const isEtf = (ticker: string) => /^00\d{2,4}[A-Z]?$/.test(ticker);
+// 長均位階本身（非課程指數型 ETF 用）
+export const PLAIN_STAGES = ["兩年線之上", "兩年線～五年線之間", "五年線～十年線之間", "十年線以下"] as const;
+
+// 3-1D 列出的指數型 ETF（三角型配置的對象）：全球 VT、美股 VTI／VOO／QQQ、台股 0050／006208
+export const INDEX_ETFS = ["VT", "VTI", "VOO", "QQQ", "0050", "006208"] as const;
+export type TickerKind = "index" | "otherEtf" | "stock";
+// index：課程的指數型 ETF → 三角型；otherEtf：其他台股 ETF（高股息、債券、槓桿／反向、主題）→ 課程沒有對應配置；stock：個股 → 菱型
+export function tickerKind(ticker: string): TickerKind {
+  const t = ticker.toUpperCase();
+  if ((INDEX_ETFS as readonly string[]).includes(t)) return "index";
+  if (/^00\d{2,4}[A-Z]?$/.test(t)) return "otherEtf";
+  return "stock";
+}
+
+// 3-3N 三角型觸發買進的兩個條件（同時看）：① 下跌速度（距崩跌前高點的跌幅）② 跌破越長期的均線
+//   -30%：兩年～五年均線 → 投入 20%；-40%：五年～十年均線 → 投入 30%；-40% 以上：十年均線以下 → 第三批 50%
+export const SPEED_STEPS = [-30, -40] as const;
+// maStage：0 兩年線之上、1 兩年～五年、2 五年～十年、3 十年線以下；drawdown：距高點跌幅（%，負數）
+// 回傳兩個條件都到的批次（0 = 還沒到第一批）
+export function triangleBatch(maStage: 0 | 1 | 2 | 3, drawdown: number): 0 | 1 | 2 | 3 {
+  if (drawdown <= SPEED_STEPS[1]) return maStage;
+  if (drawdown <= SPEED_STEPS[0]) return Math.min(maStage, 1) as 0 | 1;
+  return 0;
+}
+export const BATCH_TEXT = [
+  "兩個條件尚未同時到位，還不到三角型第一批",
+  "三角型第一批（投入 20%）：跌幅達 -30% 且落在兩年～五年線",
+  "三角型第二批（投入 30%）：跌幅達 -40% 且落在五年～十年線",
+  "三角型第三批（投入 50%）：跌幅超過 -40% 且在十年線以下",
+] as const;
 
 // 台股代號在 Yahoo 的寫法（上櫃 .TWO、上市 .TW）；美股原樣
 export function yahooSymbols(ticker: string, isTpex: boolean): string[] {

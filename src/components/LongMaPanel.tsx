@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import TriangleCalc from "@/components/TriangleCalc";
-import { ETF_STAGES, STOCK_STAGES, isEtf, longMa, type LongDir, type MonthBar } from "@/lib/long-ma";
+import {
+  BATCH_TEXT, ETF_STAGES, PLAIN_STAGES, STOCK_STAGES, longMa, tickerKind, triangleBatch, type LongDir, type MonthBar,
+} from "@/lib/long-ma";
 
 const ARROW: Record<LongDir, string> = { up: "↑", flat: "→", down: "↓" };
 const DIR_TEXT: Record<LongDir, string> = { up: "向上", flat: "走平", down: "向下" };
@@ -22,7 +24,7 @@ export default function LongMaPanel({ ticker, price, short10, high1y, currency }
   ticker: string;
   price: number | null;
   short10: number | null; // 10 日均線（3-3Q 第三批「站回短均」）
-  high1y: number | null; // 近一年最高收盤（ETF 三角型試算的高點）
+  high1y: number | null; // 近一年最高收盤（三角型的下跌速度、試算的高點）
   currency: "TWD" | "USD";
 }) {
   const [monthly, setMonthly] = useState<MonthBar[] | null>(null);
@@ -47,14 +49,18 @@ export default function LongMaPanel({ ticker, price, short10, high1y, currency }
   }, [ticker]);
 
   if (hidden) return null;
-  const etf = isEtf(ticker);
+  const kind = tickerKind(ticker);
+  const etf = kind === "index";
   const r = monthly && price != null ? longMa(monthly, price) : null;
+  // 3-3N 下跌速度：距近一年最高收盤的跌幅
+  const dd = r && high1y != null && high1y > 0 ? Math.min(0, ((r.price - high1y) / high1y) * 100) : null;
+  const batch = etf && r?.stage != null && dd != null ? triangleBatch(r.stage, dd) : null;
 
   return (
     <div className="lm">
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
       <div className="lm-head">
-        <span className="lm-title">長均位階{etf ? "・三角型配置" : "・菱型配置"}</span>
+        <span className="lm-title">長均位階{etf ? "・三角型配置" : kind === "stock" ? "・菱型配置" : ""}</span>
         <span className="lm-sub">月 K 收盤平均（未還原）</span>
       </div>
       {!r ? (
@@ -71,16 +77,24 @@ export default function LongMaPanel({ ticker, price, short10, high1y, currency }
             ))}
           </div>
 
-          {r.stage != null && (
-            <div className={`lm-stage s${r.stage}`}>
-              現價 {fmt(r.price, currency)}：{(etf ? ETF_STAGES : STOCK_STAGES)[r.stage]}
+          {r.stage != null && etf && (
+            <div className={`lm-stage s${batch ?? 0}`}>
+              <div>① 下跌速度：距近一年高點 {dd != null ? pct(dd) : "-"}　② 均線：{ETF_STAGES[r.stage]}</div>
+              <div><b>{batch != null ? BATCH_TEXT[batch] : "-"}</b></div>
             </div>
           )}
-          {!etf && r.belowLongBefore && (
+          {r.stage != null && !etf && (
+            <div className={`lm-stage s${r.stage}`}>
+              現價 {fmt(r.price, currency)}：{(kind === "stock" ? STOCK_STAGES : PLAIN_STAGES)[r.stage]}
+            </div>
+          )}
+          {kind === "stock" && r.belowLongBefore && (
             <div className="lm-warn">半年前就已在五年線之下：崩跌前就已跌破 5 年線、非常態只是跌更深，可能本來就有問題（3-2D）。</div>
           )}
 
-          {etf ? <EtfTable r={r} currency={currency} /> : <DiamondTable r={r} short10={short10} currency={currency} />}
+          {etf ? <EtfTable r={r} batch={batch} currency={currency} />
+            : kind === "stock" ? <DiamondTable r={r} short10={short10} currency={currency} />
+            : <div className="lm-warn">這檔不是課程列出的指數型 ETF（VT、VTI、VOO、QQQ、0050、006208）。高股息、債券、槓桿／反向、主題型 ETF，課程的三角型與菱型配置都不直接適用，這裡只列長均位階供參考（3-1D、3-3O）。</div>}
 
           {etf && r.lines.every((l) => l.ma != null) && (
             <TriangleCalc
@@ -98,8 +112,8 @@ export default function LongMaPanel({ ticker, price, short10, high1y, currency }
 
           <div className="lm-note">
             {etf
-              ? "指數型 ETF 越跌越買、底部最重（20／30／50）；每往下一批，都要對應到更極端的狀況。"
-              : "個股主力壓中段（20／50／30），避開不可測的最低點；第二批前要回頭用五大面向確認基本面加分項還在。"}
+              ? "指數型 ETF 越跌越買、底部最重（20／30／50）；下跌速度與跌破的長均要同時看（3-3N），每往下一批，都要對應到更極端的狀況。"
+              : kind === "stock" ? "個股主力壓中段（20／50／30），避開不可測的最低點；第二批前要回頭用五大面向確認基本面加分項還在。" : ""}
             參考價只是位階，仍需搭配市場氛圍儀表板的訊號。說明見
             <Link href="/atypical#s3-3">非常態投資筆記 3-3</Link>。
           </div>
@@ -139,13 +153,13 @@ function DiamondTable({ r, short10, currency }: { r: R; short10: number | null; 
   return <BatchTable rows={rows} />;
 }
 
-// 3-3I：三角型三批（兩年線 → 五年線 → 十年線）
-function EtfTable({ r, currency }: { r: R; currency: "TWD" | "USD" }) {
+// 3-3H／3-3I／3-3N：三角型三批（下跌速度＋跌破的長均，兩個條件同時看）
+function EtfTable({ r, batch, currency }: { r: R; batch: number | null; currency: "TWD" | "USD" }) {
   const [y2, y5, y10] = r.lines.map((l) => l.ma);
   const rows = [
-    { batch: "第一批 20%", name: "訊號浮現", ref: y2 != null ? `兩年線 ${fmt(y2, currency)} 以下` : "-", cond: "接近三循環集中點、VIX 升破 40、儀表板一兩格亮起", hit: r.stage === 1 },
-    { batch: "第二批 30%", name: "續跌加碼", ref: y5 != null ? `五年線 ${fmt(y5, currency)} 以下` : "-", cond: "VIX 破 45、融資維持率殺破 140、觀察類股連續缺席", hit: r.stage === 2 },
-    { batch: "第三批 50%", name: "恐慌極點", ref: y10 != null ? `十年線 ${fmt(y10, currency)} 以下` : "-", cond: "儀表板五格幾乎全亮：長均到位、融資維持率破 135、VIX 50 以上、國安基金進場", hit: r.stage === 3 },
+    { batch: "第一批 20%", name: "訊號浮現", ref: y2 != null ? `跌幅 -30%＋兩年線 ${fmt(y2, currency)} 以下` : "-", cond: "接近三循環集中點、VIX 升破 40、儀表板有一兩格亮起或市場開始恐慌", hit: batch === 1 },
+    { batch: "第二批 30%", name: "續跌加碼", ref: y5 != null ? `跌幅 -40%＋五年線 ${fmt(y5, currency)} 以下` : "-", cond: "VIX 破 45、融資維持率殺破 140、觀察類股連續缺席", hit: batch === 2 },
+    { batch: "第三批 50%", name: "恐慌極點", ref: y10 != null ? `跌幅 -40% 以上＋十年線 ${fmt(y10, currency)} 以下` : "-", cond: "儀表板五格幾乎全亮：長週期均線到位、融資維持率破 135、VIX 極端 50 以上、國安基金進場、三循環集中區", hit: batch === 3 },
   ];
   return <BatchTable rows={rows} />;
 }

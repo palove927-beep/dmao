@@ -11,8 +11,8 @@ type Plan = { key: string; name: string; note: string; w: [number, number, numbe
 const PLANS: Plan[] = [
   { key: "single", name: "單筆一次投入", note: "早期一次買在剛跌", w: [1, 0, 0] },
   { key: "even", name: "平均分", note: "三批各三分之一", w: [1 / 3, 1 / 3, 1 / 3] },
-  { key: "inverse", name: "倒三角形", note: "高檔重壓、越跌越少", w: [0.5, 0.3, 0.2] },
-  { key: "triangle", name: "正三角形", note: "越跌越買、底部最重", w: [0.2, 0.3, 0.5] },
+  { key: "inverse", name: "倒三角型", note: "高檔重壓、越跌越少", w: [0.5, 0.3, 0.2] },
+  { key: "triangle", name: "正三角型", note: "越跌越買、底部最重", w: [0.2, 0.3, 0.5] },
 ];
 
 const num = (s: string) => {
