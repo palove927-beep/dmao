@@ -106,6 +106,7 @@ export default function MacroDashboard() {
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [log, setLog] = useState<SignalLog[]>([]);
+  const [signalDays, setSignalDays] = useState<string[]>([]);
   const [source, setSource] = useState<"supabase" | "yahoo" | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [regime, setRegime] = useState<Regime | null>(null);
@@ -121,7 +122,7 @@ export default function MacroDashboard() {
         if (cancelled) return;
         if (json.ok) {
           setData(json.data); setUpdatedAt(json.updatedAt); setError(false);
-          setLog(json.signals ?? []); setSource(json.source ?? null); setRegime(json.regime ?? null); setChips(json.chips ?? []);
+          setLog(json.signals ?? []); setSignalDays(json.signalDays ?? []); setSource(json.source ?? null); setRegime(json.regime ?? null); setChips(json.chips ?? []);
         }
         else setError(true);
       } catch {
@@ -231,19 +232,26 @@ export default function MacroDashboard() {
       ) : (() => {
         const byDate = new Map<string, SignalLog[]>();
         for (const s of log) (byDate.get(s.date) ?? byDate.set(s.date, []).get(s.date)!).push(s);
-        const dates = [...byDate.keys()];
+        // 沒有訊號的日子也列出來，才看得出已經幾天沒有訊號
+        const dates = [...new Set([...signalDays, ...byDate.keys()])].sort().reverse();
         if (dates.length === 0) return <div className="mdb-note">{data ? "近一年沒有觸發任何非常態訊號。" : "載入中…"}</div>;
+        const quiet = dates.findIndex((d) => byDate.has(d));
         const shown = showAll ? dates : dates.slice(0, 15);
         return (
           <>
+            <div className="mdb-note mdb-quiet">
+              {quiet === 0 ? "最新一天有訊號。" : quiet < 0 ? `近一年 ${dates.length} 個交易日都沒有訊號。` : `已連續 ${quiet} 個交易日沒有訊號（上次：${dates[quiet]}）。`}
+            </div>
             <div className="mdb-log">
               {shown.map((d) => (
-                <div key={d} className="mdb-log-row">
+                <div key={d} className={`mdb-log-row ${byDate.has(d) ? "" : "none"}`}>
                   <div className="mdb-log-date">{d}</div>
                   <div className="mdb-log-items">
-                    {byDate.get(d)!.map((s) => (
-                      <span key={s.signal_key} className={`mdb-pill ${s.level}`} title={s.meaning}>{s.title} {shortDate(d)}</span>
-                    ))}
+                    {byDate.has(d)
+                      ? byDate.get(d)!.map((s) => (
+                          <span key={s.signal_key} className={`mdb-pill ${s.level}`} title={s.meaning}>{s.title} {shortDate(d)}</span>
+                        ))
+                      : <span className="mdb-log-none">無訊號</span>}
                   </div>
                 </div>
               ))}
@@ -317,6 +325,10 @@ const CSS = `
 .mdb-signals { position:relative; }
 .mdb-gtitle-help { display:flex; align-items:center; justify-content:space-between; }
 .mdb-log { border:1px solid #e5e7eb; border-radius:10px; background:#fff; }
+.mdb-log-row.none { padding-top:4px; padding-bottom:4px; }
+.mdb-log-row.none .mdb-log-date { color:#9ca3af; }
+.mdb-log-none { font-size:12px; color:#9ca3af; }
+.mdb-quiet { margin:0 0 6px; font-weight:600; color:#374151; }
 .mdb-log-row { display:flex; gap:12px; padding:8px 12px; border-top:1px solid #f1f5f9; align-items:flex-start; }
 .mdb-log-row:first-child { border-top:none; }
 .mdb-log-date { font-size:13px; font-weight:700; color:#374151; font-variant-numeric:tabular-nums; flex-shrink:0; width:88px; }

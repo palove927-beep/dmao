@@ -63,8 +63,12 @@ export async function GET(req: NextRequest) {
     return { ...c, twiiChg };
   });
 
+  // 訊號紀錄要列出沒有訊號的日子：近一年任一市場有收盤的日期
+  const since = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+  const signalDays = [...new Set(Object.values(history).flat().map((r) => r.date))].filter((d) => d >= since).sort().reverse();
+
   return NextResponse.json(
-    { ok: true, data, regime, chips, signals, source, storeError, updatedAt: new Date().toISOString() },
+    { ok: true, data, regime, chips, signals, signalDays, source, storeError, updatedAt: new Date().toISOString() },
     { headers: { "Cache-Control": "s-maxage=300, stale-while-revalidate=600" } },
   );
 }
