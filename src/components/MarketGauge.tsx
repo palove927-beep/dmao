@@ -207,7 +207,7 @@ function TopDepth({ top, error }: { top: Top100 | null; error: string | null }) 
             <div className="mg-top-list">
               {below5.map((s) => (
                 <Link key={s.code} href={`/stock/${s.code}`}>
-                  <span>{s.rank}</span>{s.name}<b>{pct(s.dev)}</b>
+                  <span>{s.rank}</span>{s.name}{s.market === "tpex" && <i className="mg-otc">櫃</i>}<b>{pct(s.dev)}</b>
                 </Link>
               ))}
             </div>
@@ -215,7 +215,7 @@ function TopDepth({ top, error }: { top: Top100 | null; error: string | null }) 
         </>
       )}
       <div className="mg-note">
-        名單為期交所加權指數市值比重前 100 名，均線用月 K 收盤（未還原，與個股頁同一套）。五年線之下達 {TOP100_LIT_PCT}% 以上，② 亮燈（課程：3–4 成落入長均之下）；紅線為門檻。上市未滿五年者不計入。
+        名單為上市＋上櫃普通股市值前 100 名（發行股數 × {top.date.slice(5).replace("-", "/")} 收盤，每天重排；前 100 大中上櫃 {top.stocks.filter((s) => s.market === "tpex").length} 檔），均線用月 K 收盤（未還原，與個股頁同一套）。五年線之下達 {TOP100_LIT_PCT}% 以上，② 亮燈（課程：3–4 成落入長均之下）；紅線為門檻。上市未滿五年者不計入。
       </div>
     </div>
   );
@@ -369,6 +369,7 @@ const CSS = `
 .mg-top-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:2px 10px; margin-top:6px; font-size:12px; }
 .mg-top-list a { display:flex; gap:6px; align-items:baseline; color:#1f2937; text-decoration:none; padding:2px 0; }
 .mg-top-list a span { color:#9ca3af; font-size:11px; min-width:20px; text-align:right; }
+.mg-otc { font-style:normal; font-size:10px; color:#7c3aed; border:1px solid #c4b5fd; border-radius:4px; padding:0 3px; }
 .mg-top-list a b { margin-left:auto; color:#15803d; font-weight:600; font-variant-numeric:tabular-nums; }
 .mg-lights { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
 .mg-light { border:1px solid #e5e7eb; border-radius:10px; padding:8px 10px; background:#f9fafb; }

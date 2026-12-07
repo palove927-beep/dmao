@@ -1,39 +1,64 @@
 // ② 位置：權值 100 大有多少落入長週期均線之下（3-1I：指數會被台積電「美化」，要看權值股的真實深度）。
-// 名單：期交所「臺灣證券交易所發行量加權股價指數成分股暨市值比重」前 100 名；
+// 名單：上市＋上櫃普通股市值前 100 名（發行股數 × 最新收盤，每天重排）
+//   上市：證交所 OpenAPI 的上市公司基本資料（已發行普通股數）＋每日收盤
+//   上櫃：櫃買中心每日收盤行情（含發行股數）
 // 均線：Yahoo 月 K 收盤（未還原）的兩年／五年／十年線，與個股頁「長均位階」同一套算法
 import { longMa } from "@/lib/long-ma";
 import { fetchMonthly } from "@/lib/yahoo-monthly";
 import type { Top100, Top100Stock } from "@/lib/macro-regime";
 
-const TAIFEX_URL = "https://www.taifex.com.tw/cht/9/futuresQADetail";
+const UA = { "User-Agent": "Mozilla/5.0" };
+type Cap = { code: string; name: string; market: "twse" | "tpex"; cap: number };
 
-type Weight = { rank: number; code: string; name: string; weight: number };
+const num = (s: unknown) => {
+  const v = Number(String(s ?? "").replace(/,/g, "").trim());
+  return Number.isFinite(v) ? v : null;
+};
+// 四碼普通股；排除 ETF（00 開頭）、特別股（代號帶字母）、TDR（91 開頭六碼）
+const isCommon = (code: string) => /^[1-9]\d{3}$/.test(code);
 
-async function fetchWeights(): Promise<Weight[]> {
-  const res = await fetch(TAIFEX_URL, { headers: { "User-Agent": "Mozilla/5.0" }, cache: "no-store", signal: AbortSignal.timeout(15000) });
-  if (!res.ok) throw new Error(`期交所 ${res.status}`);
-  const html = await res.text();
-  const out: Weight[] = [];
-  // 每列有左右兩組：排行、證券代號、證券名稱、市值佔大盤比重
-  for (const tr of html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) ?? []) {
-    const cells = [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim());
-    for (let i = 0; i + 3 < cells.length; i += 4) {
-      const rank = Number(cells[i]), code = cells[i + 1], weight = Number(cells[i + 3].replace("%", ""));
-      if (Number.isInteger(rank) && rank > 0 && /^\d{4,6}[A-Z]?$/.test(code) && Number.isFinite(weight)) {
-        out.push({ rank, code, name: cells[i + 2], weight });
-      }
-    }
-  }
-  return out.sort((a, b) => a.rank - b.rank);
+async function getJson(url: string) {
+  const res = await fetch(url, { headers: UA, cache: "no-store", signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error(`${new URL(url).host} ${res.status}`);
+  return res.json();
 }
 
-async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+// 回傳市值（元）由大到小，以及資料日期（YYYY-MM-DD）
+async function fetchCaps(): Promise<{ date: string; caps: Cap[] }> {
+  const [quotes, info] = await Promise.all([
+    getJson("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL") as Promise<Record<string, string>[]>,
+    getJson("https://openapi.twse.com.tw/v1/opendata/t187ap03_L") as Promise<Record<string, string>[]>,
+  ]);
+  const shares = new Map(info.map((r) => [String(r["公司代號"]).trim(), num(r["已發行普通股數或TDR原股發行股數"])]));
+  const roc = String(quotes[0]?.Date ?? "");
+  if (!/^\d{7}$/.test(roc)) throw new Error("證交所收盤資料日期讀取失敗");
+  const date = `${Number(roc.slice(0, 3)) + 1911}-${roc.slice(3, 5)}-${roc.slice(5, 7)}`;
+  const caps: Cap[] = [];
+  for (const r of quotes) {
+    const code = String(r.Code).trim(), c = num(r.ClosingPrice), sh = shares.get(code);
+    if (isCommon(code) && c && sh) caps.push({ code, name: String(r.Name).trim(), market: "twse", cap: c * sh });
+  }
+
+  // 上櫃：同一個交易日的收盤行情
+  const o = await getJson(`https://www.tpex.org.tw/www/zh-tw/afterTrading/otc?date=${encodeURIComponent(date.replace(/-/g, "/"))}&type=EW&response=json`);
+  const t = o?.tables?.[0] as { fields?: string[]; data?: unknown[][] } | undefined;
+  const f = (name: string) => t?.fields?.findIndex((x) => x.trim() === name) ?? -1;
+  const ci = f("收盤"), si = f("發行股數");
+  if (!t?.data?.length || ci < 0 || si < 0) throw new Error("櫃買中心收盤行情讀取失敗");
+  for (const r of t.data) {
+    const code = String(r[0]).trim(), c = num(r[ci]), sh = num(r[si]);
+    if (isCommon(code) && c && sh) caps.push({ code, name: String(r[1]).trim(), market: "tpex", cap: c * sh });
+  }
+  return { date, caps: caps.sort((a, b) => b.cap - a.cap) };
+}
+
+async function pool<T, R>(items: T[], n: number, fn: (x: T, i: number) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
   await Promise.all(Array.from({ length: n }, async () => {
     while (next < items.length) {
       const i = next++;
-      out[i] = await fn(items[i]);
+      out[i] = await fn(items[i], i);
     }
   }));
   return out;
@@ -45,33 +70,38 @@ const TTL = 6 * 3600 * 1000;
 
 export async function computeTop100(): Promise<Top100> {
   if (memo && Date.now() - memo.at < TTL) return memo.data;
-  const weights = (await fetchWeights()).slice(0, 100);
-  if (weights.length < 100) throw new Error("期交所權值排行讀取不完整");
+  const { date, caps } = await fetchCaps();
+  const top = caps.slice(0, 100);
+  if (top.length < 100) throw new Error("市值排行讀取不完整");
   const today = new Date();
-  const stocks = await pool(weights, 8, async (w): Promise<Top100Stock> => {
-    let bars = await fetchMonthly(`${w.code}.TW`).catch(() => []);
-    if (bars.length === 0) bars = await fetchMonthly(`${w.code}.TW`).catch(() => []);
+  const stocks = await pool(top, 8, async (w, i): Promise<Top100Stock> => {
+    const symbol = `${w.code}.${w.market === "tpex" ? "TWO" : "TW"}`;
+    let bars = await fetchMonthly(symbol).catch(() => []);
+    if (bars.length === 0) bars = await fetchMonthly(symbol).catch(() => []);
     const price = bars.at(-1)?.close ?? null;
     const r = price != null ? longMa(bars, price, today) : null;
     const [y2, y5, y10] = r?.lines.map((l) => l.ma) ?? [null, null, null];
-    return { rank: w.rank, code: w.code, name: w.name, weight: w.weight, price, ma2y: y2, ma5y: y5, ma10y: y10 };
+    return {
+      rank: i + 1, code: w.code, name: w.name, market: w.market, cap: Math.round(w.cap / 1e8),
+      price, ma2y: y2, ma5y: y5, ma10y: y10,
+    };
   });
-  const data = summarize(stocks);
+  const data = summarize(stocks, date);
   memo = { at: Date.now(), data };
   return data;
 }
 
-function summarize(stocks: Top100Stock[]): Top100 {
+function summarize(stocks: Top100Stock[], date: string): Top100 {
   const below = (k: "ma2y" | "ma5y" | "ma10y") => {
     const has = stocks.filter((s) => s.price != null && s[k] != null);
     const hit = has.filter((s) => s.price! < s[k]!);
-    const w = has.reduce((a, s) => a + s.weight, 0);
+    const w = has.reduce((a, s) => a + s.cap, 0);
     return {
       n: has.length,
       count: hit.length,
       pct: has.length ? (hit.length / has.length) * 100 : null,
-      weightPct: w > 0 ? (hit.reduce((a, s) => a + s.weight, 0) / w) * 100 : null,
+      weightPct: w > 0 ? (hit.reduce((a, s) => a + s.cap, 0) / w) * 100 : null,
     };
   };
-  return { asOf: new Date().toISOString(), y2: below("ma2y"), y5: below("ma5y"), y10: below("ma10y"), stocks };
+  return { asOf: new Date().toISOString(), date, y2: below("ma2y"), y5: below("ma5y"), y10: below("ma10y"), stocks };
 }

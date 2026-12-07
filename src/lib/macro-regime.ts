@@ -120,13 +120,14 @@ export const MARGIN_TIERS = [
 ] as const;
 export const marginTier = (r: number) => MARGIN_TIERS.find((t) => r <= t.max)!;
 
-// ② 權值 100 大落入長均之下的比例（3-1I、3-1O：有 3–4 成落入長均之下）
+// ② 權值 100 大（上市＋上櫃市值前 100 名）落入長均之下的比例（3-1I、3-1O：有 3–4 成落入長均之下）
+// weightPct：跌破者的市值占這 100 檔總市值的比例
 export type Top100Stock = {
-  rank: number; code: string; name: string; weight: number; // weight：佔大盤市值比重（%）
+  rank: number; code: string; name: string; market: "twse" | "tpex"; cap: number; // cap：市值（億）
   price: number | null; ma2y: number | null; ma5y: number | null; ma10y: number | null;
 };
 export type Top100Below = { n: number; count: number; pct: number | null; weightPct: number | null };
-export type Top100 = { asOf: string; y2: Top100Below; y5: Top100Below; y10: Top100Below; stocks: Top100Stock[] };
+export type Top100 = { asOf: string; date: string; y2: Top100Below; y5: Top100Below; y10: Top100Below; stocks: Top100Stock[] };
 export const TOP100_LIT_PCT = 30;
 
 // ④ 連續無觀察類股（2-3T、3-1L）：編輯每個交易日手動標記當天有沒有觀察類股
