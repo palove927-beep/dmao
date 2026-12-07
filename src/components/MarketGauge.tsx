@@ -30,6 +30,7 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
   const lines = regime?.lines ?? null;
   const snap = marketSnap(regime, quotes, chips, nsf, nw.data, lights);
   const otc = otcYear(quotes);
+  const tri = triangleSignals(snap, lines?.stage ?? null);
 
   return (
     <div className="mg">
@@ -64,7 +65,7 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
           </div>
           <Temp label="加權指數" t={regime?.twii ?? null} />
           <Temp label="櫃買指數" t={regime?.twoii ?? null} />
-          <div className="mg-note">短線 10 日、中線 10 週、長線 10 月均線；方向為與上一根 K 棒的均線相比（變化 0.1% 以內視為走平）。中間三區依 3-1H 的方向組合判斷；課程表格沒有的組合依價格位置歸到最接近的一區並標示。「貼近長均」±3% 以內、滾水區高於長均 10% 以上，為本站自訂的數字。</div>
+          <More>短線 10 日、中線 10 週、長線 10 月均線；方向為與上一根 K 棒的均線相比（變化 0.1% 以內視為走平）。中間三區依 3-1H 的方向組合判斷；課程表格沒有的組合依價格位置歸到最接近的一區並標示。「貼近長均」±3% 以內、滾水區高於長均 10% 以上，為本站自訂的數字。</More>
         </div>
 
         <div className="mg-box">
@@ -94,20 +95,25 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
                 </div>
               )}
               {otc && (
-                <div className={`mg-otc ${otc.below ? "on" : ""}`}>
-                  櫃買 {fmt(otc.price)}／年線 {fmt(otc.ma)}（{pct(otc.dev)}）：{otc.below ? "已跌破年線，市場內部可能已經冷掉" : "仍在年線之上"}（3-1I：加權和櫃買要同時看）
+                <div className={`mg-otcline ${otc.below ? "on" : ""}`} title="3-1I：加權和櫃買要同時看。櫃買常比加權更早破年線，加權還沒跌、櫃買已破底，代表市場內部可能已經冷掉">
+                  櫃買 {fmt(otc.price)}／年線 {fmt(otc.ma)}（{pct(otc.dev)}）：{otc.below ? "已跌破年線" : "在年線之上"}
                 </div>
               )}
-              <div className="mg-sigs">
-                <div className="mg-sigs-title">3-3H 三角型各批的訊號（對照儀表板現況）</div>
-                {triangleSignals(snap, lines.stage).map((items, i) => (
+              <details className="mg-more mg-sigs">
+                <summary>
+                  3-3H 訊號
+                  {tri.map((items, i) => (
+                    <span key={i} className="mg-sigc">第{["一", "二", "三"][i]}批 <b>{items.filter((x) => x.hit).length}/{items.length}</b></span>
+                  ))}
+                </summary>
+                {tri.map((items, i) => (
                   <SignalChecks key={i} items={items} title={["第一批 20%：訊號浮現", "第二批 30%：續跌加碼", "第三批 50%：恐慌極點"][i]} />
                 ))}
-              </div>
-              <div className="mg-note">
+              </details>
+              <More>
                 月 K 收盤平均（未還原）。三角型要兩個條件同時看（3-3N）：跌幅 -30%＋兩年～五年線 → 20%、-40%＋五年～十年線 → 30%、-40% 以上＋十年線以下 → 50%；分批間隔再用上面 3-3H 的訊號確認（3-3I：用速度、訊號和均線決定）。
                 以下為本站自訂：下跌速度用「距近一年最高收盤」計算（課程寫「短期跌幅」、從崩跌前的高點起算）；第二、三批課程都寫 -40%，本站依均線位置區分；「接近」5 年線為 5 年線上方 {NEAR_5Y_PCT}% 以內；櫃買跌破年線也讓 ② 亮燈（3-1N 列在 ②，3-1O 未列）；「三循環集中點」以加權落入冰水區、「長週期均線到位」以跌破五年線、「五格幾乎全亮」以 4 格以上認定。
-              </div>
+              </More>
             </>
           ) : <div className="mg-note">加權月線讀取失敗。</div>}
           <TopDepth top={top.data} error={top.error} />
@@ -200,9 +206,9 @@ function TopDepth({ top, error }: { top: Top100 | null; error: string | null }) 
           )}
         </>
       )}
-      <div className="mg-note">
+      <More>
         名單為上市＋上櫃普通股市值前 100 名（發行股數 × {top.date.slice(5).replace("-", "/")} 收盤，每天重排；前 100 大中上櫃 {top.stocks.filter((s) => s.market === "tpex").length} 檔），均線用月 K 收盤（未還原，與個股頁同一套）。五年線之下達 {TOP100_LIT_PCT}% 以上，② 亮燈（課程：3–4 成落入長均之下）；紅線為門檻。上市未滿五年者不計入。
-      </div>
+      </More>
     </div>
   );
 }
@@ -307,14 +313,24 @@ function Chips({ chips }: { chips: ChipDay[] }) {
               </div>
             </div>
           )}
-          <div className="mg-note">
+          <More>
             上市＋上櫃股票，證交所、櫃買中心每日收盤後資料（融資約晚上 9 點更新）。維持率 = 個股融資餘額 × 收盤價 ÷ 融資金額（個股不含 ETF），
             與課程 2025/4/8 的 126%、4/9 的 122% 相符（本站算法為 127.6%、121.8%）。跌停家數不含權證，{LIMIT_DOWN_EXTREME} 家以上視為情緒極端（本站門檻）。
             漲跌家數為上市＋上櫃股票（含漲跌停）；「指數強、個股弱」以加權當天上漲、但下跌家數多於上漲家數判斷，為本站自訂的判法。
-          </div>
+          </More>
         </>
       )}
     </div>
+  );
+}
+
+// 長說明收合起來，點「說明」展開
+function More({ label = "說明・本站自訂", children }: { label?: string; children: React.ReactNode }) {
+  return (
+    <details className="mg-more">
+      <summary>{label}</summary>
+      <div className="mg-note">{children}</div>
+    </details>
   );
 }
 
@@ -343,10 +359,17 @@ function Temp({ label, t }: { label: string; t: WaterTemp | null }) {
 }
 
 const CSS = `
-.mg-otc { margin-top:8px; font-size:12px; border-radius:8px; padding:6px 10px; background:#f1f5f9; color:#374151; }
-.mg-otc.on { background:#dcfce7; color:#166534; font-weight:600; }
-.mg-sigs { margin-top:10px; padding-top:8px; border-top:1px dashed #e5e7eb; }
-.mg-sigs-title { font-size:12px; font-weight:800; color:#1e3a5f; }
+.mg-otcline { margin-top:8px; font-size:13px; border-radius:8px; padding:6px 10px; background:#f1f5f9; color:#374151; }
+.mg-otcline.on { background:#dcfce7; color:#166534; font-weight:600; }
+.mg-more { margin-top:8px; }
+.mg-more > summary { cursor:pointer; font-size:12px; color:#1a56db; list-style:none; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; }
+.mg-more > summary::-webkit-details-marker { display:none; }
+.mg-more > summary::before { content:"▸"; color:#9ca3af; }
+.mg-more[open] > summary::before { content:"▾"; }
+.mg-more > .mg-note { margin-top:4px; }
+.mg-sigs > summary { font-weight:700; color:#1e3a5f; }
+.mg-sigc { font-weight:600; color:#6b7280; }
+.mg-sigc b { color:#166534; }
 
 .mg { border:1px solid #e5e7eb; background:#fff; border-radius:12px; padding:14px; margin:0 0 14px; }
 .mg-head { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
