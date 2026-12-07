@@ -54,6 +54,14 @@ export async function GET(req: NextRequest) {
   } catch {
     chips = await directChips().catch(() => []);
   }
+  // 2-1L 市場廣度要對照「指數強弱」：補上每天的加權漲跌幅
+  const tw = history.twii ?? [];
+  const twIdx = new Map(tw.map((r, i) => [r.date, i]));
+  chips = chips.map((c) => {
+    const i = twIdx.get(c.date);
+    const twiiChg = i != null && i > 0 ? ((tw[i].close - tw[i - 1].close) / tw[i - 1].close) * 100 : null;
+    return { ...c, twiiChg };
+  });
 
   return NextResponse.json(
     { ok: true, data, regime, chips, signals, source, storeError, updatedAt: new Date().toISOString() },

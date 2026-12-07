@@ -126,7 +126,14 @@ export type Regime = { twii: WaterTemp | null; twoii: WaterTemp | null; lines: L
 export type NsfState = { active: boolean; since: string | null };
 
 // 上市＋上櫃的融資維持率（%）、融資餘額（億）、漲跌停家數（股票，不含權證）；一天一筆
-export type ChipDay = { date: string; marginRatio: number | null; marginAmount: number | null; limitDown: number | null; limitUp: number | null };
+// adv／dec／flat：上漲、下跌、持平家數（市場廣度，2-1L）；twiiChg：當天加權指數漲跌（%，由 /api/macro 依日線補上，不入庫）
+export type ChipDay = {
+  date: string; marginRatio: number | null; marginAmount: number | null; limitDown: number | null; limitUp: number | null;
+  adv: number | null; dec: number | null; flat: number | null; twiiChg?: number | null;
+};
+
+// 2-1L 市場廣度收窄：「指數強、個股弱」——加權上漲，但下跌家數多於上漲家數
+export const breadthWeak = (c: ChipDay) => c.twiiChg != null && c.twiiChg > 0 && c.adv != null && c.dec != null && c.dec > c.adv;
 
 // 3-1J：融資維持率層級
 export const MARGIN_TIERS = [
@@ -257,7 +264,7 @@ export function marketLights(
         no: "④", name: "情緒（廣度）", on: vixOn || downHot || nwHot,
         value: hot.length ? hot.join("・") : vix != null ? `VIX ${vix.toFixed(2)}` : downText ?? nwText ?? "-",
         detail: [
-          vix != null ? vixTier(vix) : "VIX 讀取失敗",
+          vix != null ? `3-1K：${vixTier(vix)}` : "VIX 讀取失敗",
           !downHot ? downText : null,
           nwText,
         ].filter(Boolean).join("；"),

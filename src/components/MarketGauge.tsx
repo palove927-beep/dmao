@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { MacroQuote } from "@/lib/macro";
 import {
-  ARROW, LIMIT_DOWN_EXTREME, MARGIN_TIERS, STAGES, ZONES, lightsVerdict, marginTier, marketLights, noWatchAction, noWatchHot, NO_WATCH_MONTH, NO_WATCH_STREAK, type ChipDay, type NoWatchRecord, type NoWatchStats, type NsfState, type Top100, TOP100_LIT_PCT, type Regime, type WaterTemp, type WaterZone,
+  ARROW, LIMIT_DOWN_EXTREME, MARGIN_TIERS, STAGES, ZONES, lightsVerdict, marginTier, marketLights, noWatchAction, noWatchHot, NO_WATCH_MONTH, NO_WATCH_STREAK, type ChipDay, breadthWeak, type NoWatchRecord, type NoWatchStats, type NsfState, type Top100, TOP100_LIT_PCT, type Regime, type WaterTemp, type WaterZone,
 } from "@/lib/macro-regime";
 import { BATCH_TEXT } from "@/lib/long-ma";
 
@@ -276,13 +276,15 @@ function NoWatch({ api }: { api: ReturnType<typeof useJsonApi<NoWatchResp>> }) {
   );
 }
 
-// ③ 融資維持率（3-1J）與 ④ 跌停家數（3-1L）
+// ③ 融資維持率（3-1J）、④ 跌停家數（3-1L）與市場廣度（2-1L）
 function Chips({ chips }: { chips: ChipDay[] }) {
   const c = chips[0];
   const t = c?.marginRatio != null ? marginTier(c.marginRatio) : null;
+  const withBreadth = chips.slice(0, 20).filter((d) => d.adv != null && d.dec != null && d.twiiChg != null);
+  const weakDays = withBreadth.filter(breadthWeak).length;
   return (
     <div className="mg-box">
-      <div className="mg-box-title">③ 壓力：融資維持率・④ 跌停家數</div>
+      <div className="mg-box-title">③ 壓力：融資維持率・④ 跌停家數・市場廣度</div>
       {!c ? <div className="mg-note">證交所資料讀取失敗。</div> : (
         <>
           <div className="mg-mr">
@@ -295,7 +297,7 @@ function Chips({ chips }: { chips: ChipDay[] }) {
             ))}
           </div>
           <table className="mg-tbl mg-chips">
-            <thead><tr><th>日期</th><th>維持率</th><th>融資餘額</th><th>跌停／漲停</th></tr></thead>
+            <thead><tr><th>日期</th><th>維持率</th><th>融資餘額</th><th>跌停／漲停</th><th>漲／跌家數</th></tr></thead>
             <tbody>
               {chips.slice(0, 8).map((d) => (
                 <tr key={d.date}>
@@ -306,13 +308,29 @@ function Chips({ chips }: { chips: ChipDay[] }) {
                     <b style={{ color: d.limitDown != null && d.limitDown >= LIMIT_DOWN_EXTREME ? "#15803d" : undefined }}>{d.limitDown ?? "-"}</b>
                     {" ／ "}{d.limitUp ?? "-"}
                   </td>
+                  <td className={breadthWeak(d) ? "mg-weak" : ""} title={d.twiiChg != null ? `加權 ${pct(d.twiiChg)}` : undefined}>
+                    {d.adv != null && d.dec != null ? `${d.adv.toLocaleString("en-US")} ／ ${d.dec.toLocaleString("en-US")}` : "-"}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {c.adv != null && c.dec != null && (
+            <div className={`mg-breadth ${breadthWeak(c) ? "on" : ""}`}>
+              <b>市場廣度（2-1L）</b>　{c.date.slice(5).replace("-", "/")} 上漲 {c.adv.toLocaleString("en-US")}・下跌 {c.dec.toLocaleString("en-US")}
+              {c.flat != null && `・持平 ${c.flat.toLocaleString("en-US")}`} 家{c.twiiChg != null && `，加權 ${pct(c.twiiChg)}`}
+              <div>
+                {breadthWeak(c)
+                  ? "指數漲、多數個股跌：「指數強、個股弱」，市場廣度收窄，是多頭末期或非常態將至的典型特徵。"
+                  : c.twiiChg != null && c.twiiChg > 0 ? "指數漲、多數個股也漲，廣度正常。" : "今天指數沒有上漲，不適用「指數強、個股弱」的判斷。"}
+                {withBreadth.length > 1 && ` 近 ${withBreadth.length} 個交易日中有 ${weakDays} 天「指數強、個股弱」。`}
+              </div>
+            </div>
+          )}
           <div className="mg-note">
             上市＋上櫃股票，證交所、櫃買中心每日收盤後資料（融資約晚上 9 點更新）。維持率 = 個股融資餘額 × 收盤價 ÷ 融資金額（個股不含 ETF），
             與課程 2025/4/8 的 126%、4/9 的 122% 相符（本站算法為 127.6%、121.8%）。跌停家數不含權證，{LIMIT_DOWN_EXTREME} 家以上視為情緒極端（本站門檻）。
+            漲跌家數為上市＋上櫃股票（含漲跌停）；「指數強、個股弱」以加權當天上漲、但下跌家數多於上漲家數判斷，為本站自訂的判法。
           </div>
         </>
       )}
@@ -382,6 +400,9 @@ const CSS = `
 .mg-otc { font-style:normal; font-size:10px; color:#7c3aed; border:1px solid #c4b5fd; border-radius:4px; padding:0 3px; }
 .mg-top-list a b { margin-left:auto; color:#15803d; font-weight:600; font-variant-numeric:tabular-nums; }
 .mg-temp-inexact { font-size:11px; color:#b45309; background:#fef3c7; border-radius:999px; padding:0 8px; }
+.mg-weak { color:#b45309; font-weight:700; }
+.mg-breadth { margin-top:8px; font-size:13px; border-radius:8px; padding:7px 10px; background:#f1f5f9; color:#1f2937; line-height:1.6; }
+.mg-breadth.on { background:#fef3c7; color:#92400e; }
 .mg-lights { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
 .mg-light { border:1px solid #e5e7eb; border-radius:10px; padding:8px 10px; background:#f9fafb; }
 .mg-light.on { background:#fef2f2; border-color:#fca5a5; }

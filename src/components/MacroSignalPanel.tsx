@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MACRO_INSTRUMENTS, shortDate, type MacroQuote, type TipBlock } from "@/lib/macro";
+import { MACRO_INSTRUMENTS, shortDate, vixZone, type MacroQuote, type TipBlock } from "@/lib/macro";
 import { useMacroTips } from "@/components/MacroDashboard";
 
 // /macro/[id] 走勢圖下方：這個項目相關的非常態規則（目前數值 vs 門檻）、訊號紀錄、課程看點
@@ -29,7 +29,7 @@ const m1 = (k: string, ok: (v: number) => boolean) => (q: Q): RuleStatus => {
 const RULES: Rule[] = [
   { key: "sox_crash", level: "alert", title: "費半急跌", threshold: "一個月 ≤ -15%", slide: "2-1M", check: m1("sox", (v) => v <= -15) },
   {
-    key: "sox_below_ma240", level: "watch", title: "費半跌破均線且長期向下", threshold: "現價 < 年線，且年線向下", slide: "2-1B",
+    key: "sox_below_ma240", level: "watch", title: "費半跌破均線且長期向下", threshold: "現價 < 年線，且年線比一個月前低（課程未指定哪條均線，年線與方向判斷為本站自訂）", slide: "2-1B",
     check: (q) => {
       const s = q.sox;
       if (s?.price == null || s.ma240 == null) return null;
@@ -53,7 +53,8 @@ const RULES: Rule[] = [
   { key: "brent_down", level: "watch", title: "油價急跌", threshold: "一個月 ≤ -20%", slide: "2-1M", check: m1("brent", (v) => v <= -20) },
   {
     key: "vix_30", level: "alert", title: "VIX 突破 30", threshold: "VIX ≥ 30", slide: "2-1M",
-    check: (q) => { const v = q.vix?.price; return v == null ? null : { value: `VIX ${v.toFixed(2)}`, hit: v >= 30 }; },
+    // 2-1J（VIX 五區間）與 3-1K（配置意義）對 30 以上的說法不同，這裡標出 2-1J 的區間
+    check: (q) => { const v = q.vix?.price; return v == null ? null : { value: `VIX ${v.toFixed(2)}（2-1J：${vixZone(v)!.label}）`, hit: v >= 30 }; },
   },
   {
     key: "yield_inversion", level: "watch", title: "殖利率倒掛", threshold: "2 年期 > 10 年期", slide: "2-1E",

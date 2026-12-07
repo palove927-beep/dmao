@@ -445,14 +445,18 @@ export async function deleteFlag(key: string, date: string) {
 // 分子只算個股、不算 ETF（代號 00 開頭），分母是全部融資金額：這樣算出來與課程（2025/4/8 126%、4/9 122%）
 // 及媒體常引用的數字一致（自算 127.6%、121.8%）
 // 2026-12 起改為上市＋上櫃，換新的 key，避免跟只算上市的舊紀錄混在一起
-export const CHIP_KEYS = { ratio: "mkt_margin_ratio", amount: "mkt_margin_amt", down: "mkt_limit_down", up: "mkt_limit_up" } as const;
+export const CHIP_KEYS = {
+  ratio: "mkt_margin_ratio", amount: "mkt_margin_amt", down: "mkt_limit_down", up: "mkt_limit_up",
+  adv: "mkt_adv", dec: "mkt_dec", flat: "mkt_flat",
+} as const;
 
 const num = (s: unknown) => {
   const v = Number(String(s ?? "").replace(/,/g, ""));
   return Number.isFinite(v) ? v : null;
 };
-// "715(0)" → 0（括號內是漲停／跌停）
+// "715(0)" → 0（括號內是漲停／跌停）；lead："715(0)" → 715（含漲跌停的總家數）
 const paren = (s: unknown) => num(/\(([\d,]+)\)/.exec(String(s ?? ""))?.[1]);
+const lead = (s: unknown) => num(/^[\d,]+/.exec(String(s ?? "").trim())?.[0]);
 const isEtfCode = (code: string) => code.startsWith("00");
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -465,7 +469,10 @@ async function exJson(url: string): Promise<{ stat?: string; tables?: ExTable[] 
   return res.json().catch(() => null);
 }
 
-type MarketPart = { value: number; amount: number; down: number | null; up: number | null };
+type MarketPart = {
+  value: number; amount: number; down: number | null; up: number | null;
+  adv: number | null; dec: number | null; flat: number | null;
+};
 
 // 上市：融資（MI_MARGN）＋個股收盤與漲跌停家數（MI_INDEX）
 async function twsePart(d: string): Promise<MarketPart | null> {
@@ -499,6 +506,9 @@ async function twsePart(d: string): Promise<MarketPart | null> {
     value, amount: amount * 1000,
     down: si >= 0 ? paren(row("下跌")?.[si]) : null,
     up: si >= 0 ? paren(row("上漲")?.[si]) : null,
+    adv: si >= 0 ? lead(row("上漲")?.[si]) : null,
+    dec: si >= 0 ? lead(row("下跌")?.[si]) : null,
+    flat: si >= 0 ? lead(row("持平")?.[si]) : null,
   };
 }
 
@@ -531,7 +541,10 @@ async function tpexPart(date: string): Promise<MarketPart | null> {
     const i = ht?.fields?.indexOf(f) ?? -1;
     return i >= 0 ? num(ht!.data?.[0]?.[i]) : null;
   };
-  return { value, amount: amount * 1000, down: hv("跌停家數"), up: hv("漲停家數") };
+  return {
+    value, amount: amount * 1000, down: hv("跌停家數"), up: hv("漲停家數"),
+    adv: hv("上漲家數"), dec: hv("下跌家數"), flat: hv("平盤家數"),
+  };
 }
 
 // 某一天（YYYY-MM-DD）的上市＋上櫃融資維持率與漲跌停家數；那天沒開盤、資料還沒出來或任一市場抓不到回傳 null
@@ -548,6 +561,9 @@ export async function fetchMarketChips(date: string): Promise<ChipDay | null> {
     marginAmount: Math.round(amount / 1e7) / 10, // 元 → 億（一位小數）
     limitDown: add(t.down, o.down),
     limitUp: add(t.up, o.up),
+    adv: add(t.adv, o.adv),
+    dec: add(t.dec, o.dec),
+    flat: add(t.flat, o.flat),
   };
 }
 
@@ -569,11 +585,14 @@ async function latestChips(after: string | null): Promise<ChipDay | null> {
 const toChips = (rows: { key: string; date: string; close: number }[]): ChipDay[] => {
   const by = new Map<string, ChipDay>();
   for (const r of rows) {
-    const c = by.get(r.date) ?? { date: r.date, marginRatio: null, marginAmount: null, limitDown: null, limitUp: null };
+    const c: ChipDay = by.get(r.date) ?? { date: r.date, marginRatio: null, marginAmount: null, limitDown: null, limitUp: null, adv: null, dec: null, flat: null };
     if (r.key === CHIP_KEYS.ratio) c.marginRatio = Number(r.close);
     if (r.key === CHIP_KEYS.amount) c.marginAmount = Number(r.close);
     if (r.key === CHIP_KEYS.down) c.limitDown = Number(r.close);
     if (r.key === CHIP_KEYS.up) c.limitUp = Number(r.close);
+    if (r.key === CHIP_KEYS.adv) c.adv = Number(r.close);
+    if (r.key === CHIP_KEYS.dec) c.dec = Number(r.close);
+    if (r.key === CHIP_KEYS.flat) c.flat = Number(r.close);
     by.set(r.date, c);
   }
   return [...by.values()].sort((a, b) => b.date.localeCompare(a.date));
@@ -592,14 +611,16 @@ export async function syncChips(days = 20): Promise<ChipDay[]> {
       .select("key, date, close")
       .in("key", Object.values(CHIP_KEYS))
       .order("date", { ascending: false })
-      .limit(days * 4);
+      .limit(days * Object.keys(CHIP_KEYS).length);
     if (error) throw new Error(error.message);
     return toChips((data ?? []) as { key: string; date: string; close: number }[]);
   };
   let chips = await load();
   if (Date.now() - chipsTriedAt > 30 * 60 * 1000) {
     chipsTriedAt = Date.now();
-    const fresh = await latestChips(chips[0]?.date ?? null).catch(() => null);
+    // 最新一筆是加入市場廣度之前存的（沒有漲跌家數）：那一天重抓一次補齊
+    const after = chips[0] && chips[0].adv == null ? chips[1]?.date ?? null : chips[0]?.date ?? null;
+    const fresh = await latestChips(after).catch(() => null);
     if (fresh) {
       const rows: PriceRow[] = [];
       const add = (key: string, v: number | null) => { if (v != null) rows.push({ key, date: fresh.date, close: v }); };
@@ -607,6 +628,9 @@ export async function syncChips(days = 20): Promise<ChipDay[]> {
       add(CHIP_KEYS.amount, fresh.marginAmount);
       add(CHIP_KEYS.down, fresh.limitDown);
       add(CHIP_KEYS.up, fresh.limitUp);
+      add(CHIP_KEYS.adv, fresh.adv);
+      add(CHIP_KEYS.dec, fresh.dec);
+      add(CHIP_KEYS.flat, fresh.flat);
       await upsertPrices(rows);
       chips = await load();
     }

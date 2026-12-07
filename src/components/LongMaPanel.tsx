@@ -89,7 +89,7 @@ export default function LongMaPanel({ ticker, price, short10, high1y, currency }
             </div>
           )}
           {kind === "stock" && r.belowLongBefore && (
-            <div className="lm-warn">半年前就已在五年線之下：崩跌前就已跌破 5 年線、非常態只是跌更深，可能本來就有問題（3-2D）。</div>
+            <div className="lm-warn">半年前就已在五年線之下：崩跌前就已跌破 5 年線、非常態只是跌更深，可能本來就有問題（3-2D、2-2J）。「崩跌前」以半年前的月 K 判斷，為本站自訂。</div>
           )}
 
           {etf ? <EtfTable r={r} batch={batch} currency={currency} />
