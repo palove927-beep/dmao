@@ -12,8 +12,8 @@ export const ZONES: Record<WaterZone, { label: string; color: string; meaning: s
   boil: { label: "滾水區", color: "#dc2626", meaning: "右側非常態", rule: "三均線全部上揚，價格在長均之上（遠）" },
   hot: { label: "熱水區", color: "#ea580c", meaning: "偏高、市場主流", rule: "長均之上、中均向上、長均向上（短均貼近）" },
   warm: { label: "溫水區", color: "#16a34a", meaning: "回溫、盤整", rule: "貼近長均、短中均向上" },
-  cold: { label: "冷水區", color: "#2563eb", meaning: "打底、嘗試回升", rule: "長均之下、中均向上、長均向下（短均貼近）" },
-  ice: { label: "冰水區", color: "#7dd3fc", meaning: "左側非常態", rule: "三均線全部下彎、價格跌破長均線" },
+  cold: { label: "冷水區", color: "#7dd3fc", meaning: "打底、嘗試回升", rule: "長均之下、中均向上、長均向下（短均貼近）" },
+  ice: { label: "冰水區", color: "#1e3a8a", meaning: "左側非常態", rule: "三均線全部下彎、價格跌破長均線" },
 };
 
 export const ARROW: Record<Dir, string> = { up: "↑", flat: "→", down: "↓" };

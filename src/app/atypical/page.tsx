@@ -958,8 +958,8 @@ export default async function AtypicalPage() {
           <span key="a"><Dot color="#dc2626" />滾水區：三均線全部上揚</span>,
           <span key="b"><Dot color="#ea580c" />熱水區：長均之上、中均向上、短均貼近</span>,
           <span key="c"><Dot color="#16a34a" />溫水區：貼近長均、短中向上</span>,
-          <span key="d"><Dot color="#2563eb" />冷水區：長均之下、中均向上、短均貼近</span>,
-          <span key="e"><Dot color="#7dd3fc" />冰水區：三均線全部下彎</span>,
+          <span key="d"><Dot color="#7dd3fc" />冷水區：長均之下、中均向上、短均貼近</span>,
+          <span key="e"><Dot color="#1e3a8a" />冰水區：三均線全部下彎</span>,
         ]} />
         <p>套入大盤指數使用：看加權指數的短中長均線方向與價格位置，判斷整個市場此刻落在哪一區。</p>
         <Key><b>非常態左側（冰水區）：</b>三均線全部下彎、價格跌破長均線</Key>

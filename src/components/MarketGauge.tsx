@@ -124,7 +124,7 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
         <NoWatch api={nw} />
 
         <div className="mg-box">
-          <div className="mg-box-title">⑤ 國安基金（手動標記）</div>
+          <div className="mg-box-title">⑤ 外部（官方）：國安基金（手動標記）</div>
           {nsf ? (
             <>
               <div className={`mg-nsf ${nsf.active ? "on" : ""}`}>
@@ -221,7 +221,7 @@ function NoWatch({ api }: { api: ReturnType<typeof useJsonApi<NoWatchResp>> }) {
   const marked = d?.records.find((r) => r.date === date);
   return (
     <div className="mg-box">
-      <div className="mg-box-title">④ 觀察類股（手動標記）</div>
+      <div className="mg-box-title">④ 情緒（廣度）：觀察類股（手動標記）</div>
       {d ? (
         <>
           <div className="mg-nw">
@@ -334,8 +334,8 @@ function More({ label = "說明・本站自訂", children }: { label?: string; c
   );
 }
 
-// 冰水區是淺藍底（同課程頁），字用深色
-const zoneText = (z: WaterZone) => (z === "ice" ? "#0c4a6e" : "#fff");
+// 冷水區是淺藍底，字用深色；冰水區深藍底用白字
+const zoneText = (z: WaterZone) => (z === "cold" ? "#0c4a6e" : "#fff");
 
 function Temp({ label, t }: { label: string; t: WaterTemp | null }) {
   if (!t) return <div className="mg-temp"><b>{label}</b><span className="mg-note">資料不足</span></div>;
