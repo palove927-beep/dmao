@@ -127,8 +127,7 @@ export type Top100Stock = {
   price: number | null; ma2y: number | null; ma5y: number | null; ma10y: number | null;
 };
 export type Top100Below = { n: number; count: number; pct: number | null; weightPct: number | null };
-export type Top100Hist = { date: string; y2: number | null; y5: number | null; y10: number | null; w5: number | null };
-export type Top100 = { asOf: string; date: string; history?: Top100Hist[]; y2: Top100Below; y5: Top100Below; y10: Top100Below; stocks: Top100Stock[] };
+export type Top100 = { asOf: string; date: string; y2: Top100Below; y5: Top100Below; y10: Top100Below; stocks: Top100Stock[] };
 export const TOP100_LIT_PCT = 30;
 
 // ④ 連續無觀察類股（2-3T、3-1L）：編輯每個交易日手動標記當天有沒有觀察類股

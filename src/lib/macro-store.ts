@@ -622,33 +622,3 @@ export async function directChips(): Promise<ChipDay[]> {
   }
   return chipsMemo ? [chipsMemo] : [];
 }
-
-// ② 權值 100 大落入長均之下的比例：每個交易日一筆（%）
-export const TOP100_KEYS = { y2: "top100_below_2y", y5: "top100_below_5y", y10: "top100_below_10y", w5: "top100_below_5y_cap" } as const;
-export type Top100Day = { date: string; y2: number | null; y5: number | null; y10: number | null; w5: number | null };
-
-export async function saveTop100Day(d: Top100Day) {
-  const rows: PriceRow[] = [];
-  for (const k of ["y2", "y5", "y10", "w5"] as const) {
-    const v = d[k];
-    if (v != null) rows.push({ key: TOP100_KEYS[k], date: d.date, close: Math.round(v * 100) / 100 });
-  }
-  if (rows.length) await upsertPrices(rows);
-}
-
-// 由舊到新
-export async function loadTop100History(): Promise<Top100Day[]> {
-  const { rows, error } = await fetchAllRows<{ key: string; date: string; close: number | string }>((from, to) =>
-    getSupabase().from("macro_prices").select("key, date, close").in("key", Object.values(TOP100_KEYS))
-      .order("date").order("key").range(from, to),
-  );
-  if (error) throw new Error(error);
-  const by = new Map<string, Top100Day>();
-  const back = Object.fromEntries(Object.entries(TOP100_KEYS).map(([k, v]) => [v, k])) as Record<string, keyof typeof TOP100_KEYS>;
-  for (const r of rows) {
-    const d = by.get(r.date) ?? { date: r.date, y2: null, y5: null, y10: null, w5: null };
-    d[back[r.key]] = Number(r.close);
-    by.set(r.date, d);
-  }
-  return [...by.values()].sort((a, b) => a.date.localeCompare(b.date));
-}

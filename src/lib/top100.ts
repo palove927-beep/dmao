@@ -6,10 +6,9 @@
 import { longMa } from "@/lib/long-ma";
 import { fetchMonthly } from "@/lib/yahoo-monthly";
 import type { Top100, Top100Stock } from "@/lib/macro-regime";
-import { loadTop100History, saveTop100Day, type Top100Day } from "@/lib/macro-store";
 
 const UA = { "User-Agent": "Mozilla/5.0" };
-type Cap = { code: string; name: string; market: "twse" | "tpex"; cap: number; close: number };
+type Cap = { code: string; name: string; market: "twse" | "tpex"; cap: number };
 
 const num = (s: unknown) => {
   const v = Number(String(s ?? "").replace(/,/g, "").trim());
@@ -37,7 +36,7 @@ async function fetchCaps(): Promise<{ date: string; caps: Cap[] }> {
   const caps: Cap[] = [];
   for (const r of quotes) {
     const code = String(r.Code).trim(), c = num(r.ClosingPrice), sh = shares.get(code);
-    if (isCommon(code) && c && sh) caps.push({ code, name: String(r.Name).trim(), market: "twse", cap: c * sh, close: c });
+    if (isCommon(code) && c && sh) caps.push({ code, name: String(r.Name).trim(), market: "twse", cap: c * sh });
   }
 
   // 上櫃：同一個交易日的收盤行情
@@ -48,7 +47,7 @@ async function fetchCaps(): Promise<{ date: string; caps: Cap[] }> {
   if (!t?.data?.length || ci < 0 || si < 0) throw new Error("櫃買中心收盤行情讀取失敗");
   for (const r of t.data) {
     const code = String(r[0]).trim(), c = num(r[ci]), sh = num(r[si]);
-    if (isCommon(code) && c && sh) caps.push({ code, name: String(r[1]).trim(), market: "tpex", cap: c * sh, close: c });
+    if (isCommon(code) && c && sh) caps.push({ code, name: String(r[1]).trim(), market: "tpex", cap: c * sh });
   }
   return { date, caps: caps.sort((a, b) => b.cap - a.cap) };
 }
@@ -74,18 +73,13 @@ export async function computeTop100(): Promise<Top100> {
   const { date, caps } = await fetchCaps();
   const top = caps.slice(0, 100);
   if (top.length < 100) throw new Error("市值排行讀取不完整");
-  // 均線以資料日當天的收盤計算：月 K 只取到資料日所在月份，該月收盤以當天收盤代替；
-  // 盤中或隔月初讀到的仍是上個交易日的數字，每日紀錄才一致
-  const asOf = new Date(`${date}T12:00:00Z`);
-  const ym = date.slice(0, 7);
+  const today = new Date();
   const stocks = await pool(top, 8, async (w, i): Promise<Top100Stock> => {
     const symbol = `${w.code}.${w.market === "tpex" ? "TWO" : "TW"}`;
     let bars = await fetchMonthly(symbol).catch(() => []);
     if (bars.length === 0) bars = await fetchMonthly(symbol).catch(() => []);
-    bars = bars.filter((b) => b.date.slice(0, 7) <= ym);
-    if (bars.length > 0 && bars[bars.length - 1].date.slice(0, 7) !== ym) bars.push({ date, close: w.close });
-    const price = w.close;
-    const r = bars.length > 0 ? longMa(bars, price, asOf) : null;
+    const price = bars.at(-1)?.close ?? null;
+    const r = price != null ? longMa(bars, price, today) : null;
     const [y2, y5, y10] = r?.lines.map((l) => l.ma) ?? [null, null, null];
     return {
       rank: i + 1, code: w.code, name: w.name, market: w.market, cap: Math.round(w.cap / 1e8),
@@ -94,8 +88,6 @@ export async function computeTop100(): Promise<Top100> {
   });
   const data = summarize(stocks, date);
   memo = { at: Date.now(), data };
-  // 每日紀錄：資料庫連不上不影響顯示
-  await saveTop100Day({ date, y2: data.y2.pct, y5: data.y5.pct, y10: data.y10.pct, w5: data.y5.weightPct }).catch(() => {});
   return data;
 }
 
@@ -112,8 +104,4 @@ function summarize(stocks: Top100Stock[], date: string): Top100 {
     };
   };
   return { asOf: new Date().toISOString(), date, y2: below("ma2y"), y5: below("ma5y"), y10: below("ma10y"), stocks };
-}
-
-export async function top100History(): Promise<Top100Day[]> {
-  return loadTop100History().catch(() => []);
 }
