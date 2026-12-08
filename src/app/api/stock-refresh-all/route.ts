@@ -211,6 +211,8 @@ export async function GET(req: NextRequest) {
   // ?months=24：抓兩年（年線要往前 240 個交易日）；?limit=：這次最多處理幾檔（兩年一檔約 15 秒，避免超過執行時限）
   const months = Math.min(Math.max(parseInt(req.nextUrl.searchParams.get("months") ?? "12") || 12, 1), 36);
   const limit = parseInt(req.nextUrl.searchParams.get("limit") ?? "0") || Infinity;
+  // ?skip=代號,代號：這次略過（上市未滿兩年、抓不到資料的股票永遠補不滿，分批補資料時排除）
+  const skip = new Set((req.nextUrl.searchParams.get("skip") ?? "").split(",").filter(Boolean));
 
   const sb = getSupabase();
   const allTickers = tickersFor(source);
@@ -222,7 +224,7 @@ export async function GET(req: NextRequest) {
       .from("dmao_stock_prices")
       .select("*", { count: "exact", head: true })
       .eq("ticker", ticker);
-    if ((count ?? 0) < threshold) {
+    if ((count ?? 0) < threshold && !skip.has(ticker)) {
       toRefresh.push({ ticker, name: nameMap.get(ticker) ?? ticker, count: count ?? 0 });
     }
   }
