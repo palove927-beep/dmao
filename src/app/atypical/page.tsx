@@ -6,7 +6,7 @@ import { currentUser } from "@/lib/session-server";
 import { canSeeCourse } from "@/lib/editor-auth";
 import TriangleCalc from "@/components/TriangleCalc";
 
-// 非常態投資課程筆記（投資癮 WEALTHOLIC 課程投影片整理）。
+// 非常態投資課程筆記（課程投影片整理）。
 // 內文依原簡報文字整理（不含影片字幕），小標旁標示對應的投影片檔名（如 1-1A）。
 
 type Row = (string | React.ReactNode)[];
@@ -215,7 +215,6 @@ export default async function AtypicalPage() {
         <h1>非常態投資筆記</h1>
         <p>在低頻、高衝擊的市場事件中，判斷危機還是轉機的完整框架</p>
         <div className="aty-chips">
-          <span className="aty-chip">投資癮 WEALTHOLIC 課程</span>
           <span className="aty-chip">3 個章節・9 個單元</span>
           <span className="aty-chip">依原簡報內容整理</span>
         </div>
@@ -1432,7 +1431,7 @@ export default async function AtypicalPage() {
       </Section>
 
       <p className="aty-foot">
-        資料來源：投資癮（WEALTHOLIC）非常態課程投影片 1-1 ～ 3-3，內文依原簡報文字整理，不含影片字幕。
+        資料來源：非常態課程投影片 1-1 ～ 3-3，內文依原簡報文字整理，不含影片字幕。
         1-3F、1-3Z、2-1C 三張投影片的文字依提供的截圖補上。
       </p>
         </main>

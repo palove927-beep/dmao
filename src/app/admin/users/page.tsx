@@ -66,7 +66,7 @@ export default function AdminUsersPage() {
       <h1 style={{ fontSize: 22, color: "#1e3a5f", margin: "8px 0 4px" }}>帳號審核</h1>
       <p style={{ fontSize: 13, color: "#6b7280", margin: "0 0 14px" }}>
         {rows ? `共 ${rows.length} 個帳號，${pending} 個待審核。` : "載入中…"}
-        核准後，對方輸入自己的代碼即可登入。權限由低到高：一般；進階可看投資癮課程內容；編輯者另可貼上文章、編輯標記；管理員另可審核帳號。
+        核准後，對方輸入自己的代碼即可登入。權限由低到高：一般；進階可看課程內容；編輯者另可貼上文章、編輯標記；管理員另可審核帳號。
       </p>
       {error && <p style={{ color: "#991b1b" }}>{error}</p>}
       <div style={{ overflowX: "auto", border: "1px solid #e5e7eb", borderRadius: 10 }}>
