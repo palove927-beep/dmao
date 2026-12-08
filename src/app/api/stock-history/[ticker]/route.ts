@@ -6,6 +6,7 @@ import { getSupabase } from "@/lib/supabase";
 import { fetchUsHistory } from "@/lib/us-quote";
 import { findMacro, MIS_CODE } from "@/lib/macro";
 import { fetchMisIndex } from "@/lib/macro-store";
+import { recomputeMa } from "@/lib/stock-ma";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,10 @@ type PriceRow = {
   low: number;
   close: number;
   volume: number;
+  // 週線／月線／年線（資料庫已有欄位才會帶）
+  ma5?: number | null;
+  ma20?: number | null;
+  ma240?: number | null;
 };
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -63,15 +68,23 @@ function parseNum(s: string): number {
 async function readFromDb(ticker: string): Promise<PriceRow[]> {
   const sb = getSupabase();
   const oneYearAgo = new Date(Date.now() - 366 * 24 * 3600 * 1000).toISOString().slice(0, 10);
-  const { data, error } = await sb
+  const q = (cols: string) => sb
     .from("dmao_stock_prices")
-    .select("date, open, high, low, close, volume")
+    .select(cols)
     .eq("ticker", ticker)
     .gte("date", oneYearAgo)
     .order("date", { ascending: true });
+  // 均線欄位（supabase/stock-ma.sql）還沒建立時，退回只讀價格
+  let res = await q("date, open, high, low, close, volume, ma5, ma20, ma240");
+  if (res.error) res = await q("date, open, high, low, close, volume");
+  const { data, error } = res as unknown as { data: Record<string, unknown>[] | null; error: unknown };
   if (error || !data) return [];
+  const n = (v: unknown) => (v == null ? null : Number(v));
   return data.map((r) => ({
-    date: r.date,
+    date: String(r.date),
+    ma5: n(r.ma5),
+    ma20: n(r.ma20),
+    ma240: n(r.ma240),
     open: Number(r.open),
     high: Number(r.high),
     low: Number(r.low),
@@ -110,6 +123,9 @@ async function upsertToDb(ticker: string, rows: PriceRow[]) {
       .from("dmao_stock_prices")
       .upsert(records.slice(i, i + BATCH), { onConflict: "ticker,date" });
   }
+  // 週線／月線／年線：從這批最早的日期起重算（欄位還沒建立時略過）
+  const first = rows.reduce((m, r) => (r.date < m ? r.date : m), rows[0].date);
+  await recomputeMa(ticker, first).catch(() => {});
 }
 
 // ─── Fugle MarketData API ────────────────────────────────

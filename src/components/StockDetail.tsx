@@ -10,9 +10,10 @@ import { stockNameOr } from "@/lib/stock-name";
 import { findMacro } from "@/lib/macro";
 import MacroSignalPanel from "@/components/MacroSignalPanel";
 import LongMaPanel from "@/components/LongMaPanel";
+import { MA_LINES } from "@/lib/stock-ma-lines";
 import type { TrackQuote } from "@/app/api/track/route";
 import {
-  ComposedChart, Bar, BarChart, Cell, AreaChart, Area, XAxis, YAxis, Tooltip,
+  ComposedChart, Bar, BarChart, Cell, Area, Line, XAxis, YAxis, Tooltip,
   ResponsiveContainer, CartesianGrid, ReferenceDot, ReferenceLine,
 } from "recharts";
 
@@ -23,6 +24,10 @@ type PricePoint = {
   low: number;
   close: number;
   volume?: number;
+  // 週線／月線／年線（台股，存在 dmao_stock_prices）
+  ma5?: number | null;
+  ma20?: number | null;
+  ma240?: number | null;
 };
 
 type HistoryData = {
@@ -230,6 +235,7 @@ export default function StockDetail({ ticker }: { ticker: string }) {
   const [error, setError] = useState<string | null>(null);
   const [chartMode, setChartMode] = useState<ChartMode>("candlestick");
   const [dateRange, setDateRange] = useState<DateRange>("1y");
+  const [showMa, setShowMa] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [quote, setQuote] = useState<TrackQuote | null>(null);
   const [articleEvents, setArticleEvents] = useState<ArticleEvent[]>([]);
@@ -412,8 +418,12 @@ export default function StockDetail({ ticker }: { ticker: string }) {
   const isUp = (change ?? 0) >= 0;
   const rangeLabel = dateRanges.find((r) => r.key === dateRange)!.label;
 
-  const allLows = candleData.map((p) => p.low);
-  const allHighs = candleData.map((p) => p.high);
+  // 有均線資料才畫；Y 軸範圍把顯示中的均線一起算進去，線才不會被裁掉
+  const hasMa = prices.some((p) => p.ma5 != null || p.ma20 != null || p.ma240 != null);
+  const maOn = hasMa && showMa;
+  const maVals = maOn ? prices.flatMap((p) => MA_LINES.map((m) => p[m.key]).filter((v): v is number => v != null)) : [];
+  const allLows = [...candleData.map((p) => p.low), ...maVals];
+  const allHighs = [...candleData.map((p) => p.high), ...maVals];
   const minVal = allLows.length ? Math.min(...allLows) : 0;
   const maxVal = allHighs.length ? Math.max(...allHighs) : 0;
   const pad = (maxVal - minVal) * 0.06;
@@ -640,6 +650,15 @@ export default function StockDetail({ ticker }: { ticker: string }) {
                 >
                   {refreshing ? "重新抓取中..." : cooldownLeft > 0 ? `${cooldownLeft} 秒後可重新抓取` : "重新抓取"}
                 </button>
+                {hasMa && (
+                  <button
+                    onClick={() => setShowMa((v) => !v)}
+                    title="週線 5 日、月線 20 日、年線 240 日均線（未還原權息的收盤價）"
+                    style={{ ...toggleStyle(showMa), borderRadius: 6 }}
+                  >
+                    均線
+                  </button>
+                )}
                 {hasOhlc && (
                   <div style={{ display: "flex" }}>
                     <button
@@ -682,6 +701,11 @@ export default function StockDetail({ ticker }: { ticker: string }) {
                 {readout.volume != null && readout.volume > 0 && (
                   <span>量 <b>{(readout.volume / 1000).toLocaleString()}</b> {volumeUnit}</span>
                 )}
+                {maOn && MA_LINES.map((m) => (
+                  <span key={m.key} style={{ color: m.color }}>
+                    {m.label} <b>{readout[m.key] != null ? readout[m.key]!.toFixed(2) : "-"}</b>
+                  </span>
+                ))}
               </div>
             )}
 
@@ -694,12 +718,16 @@ export default function StockDetail({ ticker }: { ticker: string }) {
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                   <XAxis dataKey="date" hide />
-                  <YAxis domain={[yMin, yMax]} tick={{ fontSize: 11, fill: "#9ca3af" }}
+                  <YAxis domain={[yMin, yMax]} allowDataOverflow tick={{ fontSize: 11, fill: "#9ca3af" }}
                     axisLine={false} tickLine={false} width={56}
                     tickFormatter={(v) => v.toLocaleString()} />
                   <Tooltip content={noTooltipCard} cursor={tooltipCursor} />
                   <Bar dataKey="bodyLow" stackId="candle" fill="transparent" stroke="none" isAnimationActive={false} />
                   <Bar dataKey="candleBody" stackId="candle" shape={<CandlestickShape />} isAnimationActive={false} />
+                  {maOn && MA_LINES.map((m) => (
+                    <Line key={m.key} dataKey={m.key} stroke={m.color} strokeWidth={1.2} dot={false} activeDot={false}
+                      connectNulls={false} isAnimationActive={false} />
+                  ))}
                   {pinGroups.map((pin) => (
                     <ReferenceLine key={`l-${pin.date}`} x={pin.date} stroke="#c7d2fe" strokeDasharray="3 3" />
                   ))}
@@ -715,7 +743,7 @@ export default function StockDetail({ ticker }: { ticker: string }) {
               </ResponsiveContainer>
             ) : (
               <ResponsiveContainer width="100%" height={300}>
-                <AreaChart data={prices} margin={{ top: 4, right: 8, bottom: 0, left: 8 }}
+                <ComposedChart data={prices} margin={{ top: 4, right: 8, bottom: 0, left: 8 }}
                   onMouseMove={handleChartMove} onMouseLeave={handleChartLeave}
                 >
                   <defs>
@@ -732,6 +760,10 @@ export default function StockDetail({ ticker }: { ticker: string }) {
                   <Tooltip content={noTooltipCard} cursor={tooltipCursor} />
                   <Area type="monotone" dataKey="close" stroke="#1a56db" strokeWidth={1.5}
                     fill="url(#grad)" dot={false} activeDot={{ r: 4 }} />
+                  {maOn && MA_LINES.map((m) => (
+                    <Line key={m.key} dataKey={m.key} stroke={m.color} strokeWidth={1.2} dot={false} activeDot={false}
+                      connectNulls={false} isAnimationActive={false} />
+                  ))}
                   {pinGroups.map((pin) => (
                     <ReferenceLine key={`l-${pin.date}`} x={pin.date} stroke="#c7d2fe" strokeDasharray="3 3" />
                   ))}
@@ -743,7 +775,7 @@ export default function StockDetail({ ticker }: { ticker: string }) {
                       shape={<ArticlePinShape pin={pin} onHover={showPinPopup} onLeave={hidePinPopupSoon} onSelect={openArticle} />}
                     />
                   ))}
-                </AreaChart>
+                </ComposedChart>
               </ResponsiveContainer>
             )}
 

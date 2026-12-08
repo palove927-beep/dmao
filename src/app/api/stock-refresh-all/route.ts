@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { categories } from "@/lib/stock-list";
 import { allSectorStocks } from "@/lib/sector-groups";
 import { getSupabase } from "@/lib/supabase";
+import { recomputeMa } from "@/lib/stock-ma";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -143,16 +144,17 @@ async function fetchFugle(ticker: string, fromDate?: string): Promise<PriceRow[]
   } catch { return []; }
 }
 
-function buildMonthRange(): { year: number; month: number }[] {
+// months：往回抓幾個月（預設 12；要算一整年的年線走勢需要 24）
+function buildMonthRange(months = 12): { year: number; month: number }[] {
   const now = new Date();
-  return Array.from({ length: 12 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - (11 - i), 1);
+  return Array.from({ length: months }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - (months - 1 - i), 1);
     return { year: d.getFullYear(), month: d.getMonth() + 1 };
   });
 }
 
-async function fetchFullYear(ticker: string, isTpex: boolean): Promise<PriceRow[]> {
-  const months = buildMonthRange();
+async function fetchFullYear(ticker: string, isTpex: boolean, monthCount = 12): Promise<PriceRow[]> {
+  const months = buildMonthRange(monthCount);
   const all: PriceRow[] = [];
   const fetcher = isTpex ? fetchTpexMonth : fetchTwseMonth;
   const delayMs = isTpex ? 400 : 500;
@@ -195,6 +197,9 @@ async function upsertToDb(ticker: string, rows: PriceRow[]) {
       .from("dmao_stock_prices")
       .upsert(records.slice(i, i + BATCH), { onConflict: "ticker,date" });
   }
+  // 週線／月線／年線：從這批最早的日期起重算（欄位還沒建立時略過）
+  const first = rows.reduce((m, r) => (r.date < m ? r.date : m), rows[0].date);
+  await recomputeMa(ticker, first).catch(() => {});
 }
 
 // ─── Route handler ───
@@ -203,6 +208,9 @@ export async function GET(req: NextRequest) {
   const threshold = parseInt(req.nextUrl.searchParams.get("threshold") ?? "239");
   const dryRun = req.nextUrl.searchParams.get("dry") === "1";
   const source = req.nextUrl.searchParams.get("source") ?? "list";
+  // ?months=24：抓兩年（年線要往前 240 個交易日）；?limit=：這次最多處理幾檔（兩年一檔約 15 秒，避免超過執行時限）
+  const months = Math.min(Math.max(parseInt(req.nextUrl.searchParams.get("months") ?? "12") || 12, 1), 36);
+  const limit = parseInt(req.nextUrl.searchParams.get("limit") ?? "0") || Infinity;
 
   const sb = getSupabase();
   const allTickers = tickersFor(source);
@@ -231,19 +239,20 @@ export async function GET(req: NextRequest) {
 
   const results: { ticker: string; name: string; before: number; after: number; status: string }[] = [];
 
-  for (let i = 0; i < toRefresh.length; i++) {
-    const { ticker, name, count: before } = toRefresh[i];
+  const batch = toRefresh.slice(0, limit);
+  for (let i = 0; i < batch.length; i++) {
+    const { ticker, name, count: before } = batch[i];
     const isTpex = tpexSet.has(ticker);
 
     try {
-      const prices = await fetchFullYear(ticker, isTpex);
+      const prices = await fetchFullYear(ticker, isTpex, months);
       await upsertToDb(ticker, prices);
       results.push({ ticker, name, before, after: prices.length, status: "ok" });
     } catch (e) {
       results.push({ ticker, name, before, after: 0, status: `error: ${e}` });
     }
 
-    if (i < toRefresh.length - 1) await delay(1500);
+    if (i < batch.length - 1) await delay(1500);
   }
 
   return NextResponse.json({
@@ -251,6 +260,7 @@ export async function GET(req: NextRequest) {
     source,
     threshold,
     processed: results.length,
+    remaining: toRefresh.length - results.length,
     results,
   });
 }
