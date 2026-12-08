@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useJsonApi, type NoWatchResp, type NsfResp } from "@/components/useJsonApi";
 import SignalChecks from "@/components/SignalChecks";
 import Link from "next/link";
@@ -22,6 +22,16 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
   const nw = useJsonApi<NoWatchResp>("/api/macro/nowatch");
   const top = useJsonApi<Top100>("/api/macro/top100");
   const [date, setDate] = useState(todayTw);
+  const [open, setOpen] = useState<string | null>(null);
+  // 彈出視窗：Esc 關閉、背景不捲動
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(null); };
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
+  }, [open]);
 
   const lights = marketLights(regime, quotes, nsf, chips, nw.data, top.data);
   const lit = lights.filter((l) => l.on).length;
@@ -32,30 +42,9 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
   const otc = otcYear(quotes);
   const tri = triangleSignals(snap, lines?.stage ?? null);
 
-  return (
-    <div className="mg">
-      <style dangerouslySetInnerHTML={{ __html: CSS }} />
-      <div className="mg-head">
-        <div>
-          <div className="mg-title">市場氛圍儀表板</div>
-          <div className="mg-sub">依 3-1 五層警示燈判斷整體市場水溫；同時亮起的訊號越多，水溫越冷、期望值越正</div>
-        </div>
-        <div className="mg-verdict" style={{ borderColor: verdict.color, color: verdict.color }}>
-          <b>{lit}</b> / {judged} 格亮燈・{verdict.text}
-        </div>
-      </div>
-
-      <div className="mg-lights">
-        {lights.map((l) => (
-          <div key={l.no} className={`mg-light ${l.on === null ? "na" : l.on ? "on" : "off"}`}>
-            <div className="mg-light-top"><span className="mg-lamp" />{l.no} {l.name}</div>
-            <div className="mg-light-val">{l.value}</div>
-            <div className="mg-light-detail">{l.detail}</div>
-          </div>
-        ))}
-      </div>
-
-      <div className="mg-cols">
+  // 點上方的燈號格，彈出該層的明細
+  const boxes: Record<string, React.ReactNode> = {
+    "①": (
         <div className="mg-box">
           <div className="mg-box-title">① 水溫：加權與櫃買同時看</div>
           <div className="mg-zones">
@@ -67,7 +56,8 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
           <Temp label="櫃買指數" t={regime?.twoii ?? null} />
           <More>短線 10 日、中線 10 週、長線 10 月均線；方向為與上一根 K 棒的均線相比（變化 0.1% 以內視為走平）。中間三區依 3-1H 的方向組合判斷；課程表格沒有的組合依價格位置歸到最接近的一區並標示。「貼近長均」±3% 以內、滾水區高於長均 10% 以上，為本站自訂的數字。</More>
         </div>
-
+    ),
+    "②": (
         <div className="mg-box">
           <div className="mg-box-title">② 位置：加權的長週期均線</div>
           {lines ? (
@@ -118,11 +108,15 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
           ) : <div className="mg-note">加權月線讀取失敗。</div>}
           <TopDepth top={top.data} error={top.error} />
         </div>
-
+    ),
+    "③": <Chips chips={chips} />,
+    "④": (
+      <>
         <Chips chips={chips} />
-
         <NoWatch api={nw} />
-
+      </>
+    ),
+    "⑤": (
         <div className="mg-box">
           <div className="mg-box-title">⑤ 外部（官方）：國安基金（手動標記）</div>
           {nsf ? (
@@ -155,13 +149,47 @@ export default function MarketGauge({ regime, quotes, chips }: { regime: Regime 
             </>
           ) : <div className="mg-note">{nsfError ?? "載入中…"}</div>}
           {nsf && nsfError && <div className="mg-err">{nsfError}</div>}
-        </div>
-      </div>
-
-      <div className="mg-note">
+          <div className="mg-note">
         ⑤ 國際指數「同步走弱」的門檻（費半、S&amp;P 500、那斯達克近一個月都下跌，且費半 -15% 或 S&amp;P 500／那斯達克 -5% 以上）為本站自訂，課程只寫「同步走弱」。判讀方式見
         <Link href="/atypical#s3-1">非常態投資筆記 3-1</Link>。
       </div>
+        </div>
+    ),
+  };
+
+  return (
+    <div className="mg">
+      <style dangerouslySetInnerHTML={{ __html: CSS }} />
+      <div className="mg-head">
+        <div>
+          <div className="mg-title">市場氛圍儀表板</div>
+          <div className="mg-sub">依 3-1 五層警示燈判斷整體市場水溫；同時亮起的訊號越多，水溫越冷、期望值越正</div>
+        </div>
+        <div className="mg-verdict" style={{ borderColor: verdict.color, color: verdict.color }}>
+          <b>{lit}</b> / {judged} 格亮燈・{verdict.text}
+        </div>
+      </div>
+
+      <div className="mg-lights">
+        {lights.map((l) => (
+          <button key={l.no} type="button" className={`mg-light ${l.on === null ? "na" : l.on ? "on" : "off"}`} onClick={() => setOpen(l.no)}>
+            <div className="mg-light-top"><span className="mg-lamp" />{l.no} {l.name}</div>
+            <div className="mg-light-val">{l.value}</div>
+            <div className="mg-light-detail">{l.detail}</div>
+            <div className="mg-light-more">看明細 ›</div>
+          </button>
+        ))}
+      </div>
+
+      <div className="mg-hint">點燈號格看明細與說明</div>
+      {open && (
+        <div className="mg-modal" onClick={() => setOpen(null)}>
+          <div className="mg-dialog" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <button className="mg-close" onClick={() => setOpen(null)} aria-label="關閉">×</button>
+            {boxes[open]}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -359,6 +387,15 @@ function Temp({ label, t }: { label: string; t: WaterTemp | null }) {
 }
 
 const CSS = `
+.mg-hint { font-size:12px; color:#9ca3af; margin-top:6px; text-align:right; }
+.mg-modal { position:fixed; inset:0; z-index:1000; background:rgba(15,23,42,.45); display:flex; align-items:flex-start; justify-content:center; padding:5vh 16px; overflow-y:auto; }
+.mg-dialog { position:relative; width:100%; max-width:560px; background:#fff; border-radius:14px; padding:16px; box-shadow:0 20px 50px rgba(15,23,42,.3); display:grid; gap:12px; }
+.mg-dialog .mg-box { border:none; padding:0; margin:0; box-shadow:none; background:none; }
+.mg-dialog .mg-box + .mg-box { border-top:1px solid #e5e7eb; padding-top:12px; }
+.mg-dialog .mg-box-title { padding-right:36px; }
+.mg-close { position:absolute; top:10px; right:12px; width:30px; height:30px; border:none; background:#f1f5f9; border-radius:50%; font-size:18px; line-height:1; cursor:pointer; color:#374151; }
+.mg-close:hover { background:#e2e8f0; }
+
 .mg-otcline { margin-top:8px; font-size:13px; border-radius:8px; padding:6px 10px; background:#f1f5f9; color:#374151; }
 .mg-otcline.on { background:#dcfce7; color:#166534; font-weight:600; }
 .mg-more { margin-top:8px; }
@@ -412,7 +449,9 @@ const CSS = `
 .mg-breadth { margin-top:8px; font-size:13px; border-radius:8px; padding:7px 10px; background:#f1f5f9; color:#1f2937; line-height:1.6; }
 .mg-breadth.on { background:#fef3c7; color:#92400e; }
 .mg-lights { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
-.mg-light { border:1px solid #e5e7eb; border-radius:10px; padding:8px 10px; background:#f9fafb; }
+.mg-light { border:1px solid #e5e7eb; border-radius:10px; padding:8px 10px; background:#f9fafb; text-align:left; font:inherit; color:inherit; cursor:pointer; display:flex; flex-direction:column; }
+.mg-light:hover { border-color:#93c5fd; box-shadow:0 2px 8px rgba(30,58,95,.08); }
+.mg-light-more { margin-top:auto; padding-top:4px; font-size:11px; color:#1a56db; }
 .mg-light.on { background:#fef2f2; border-color:#fca5a5; }
 .mg-light.na { border-style:dashed; }
 .mg-light-top { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:700; color:#1e3a5f; }
@@ -422,7 +461,6 @@ const CSS = `
 .mg-light-val { font-size:14px; font-weight:700; margin-top:4px; font-variant-numeric:tabular-nums; }
 .mg-light.na .mg-light-val { color:#9ca3af; }
 .mg-light-detail { font-size:12px; color:#6b7280; line-height:1.5; margin-top:2px; }
-.mg-cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:10px; margin-top:10px; }
 .mg-box { border:1px solid #e5e7eb; border-radius:10px; padding:10px 12px; min-width:0; }
 .mg-box-title { font-size:13px; font-weight:700; color:#1e3a5f; margin-bottom:8px; }
 .mg-zones { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:8px; }
