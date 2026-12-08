@@ -3,6 +3,7 @@ import { categories } from "@/lib/stock-list";
 import { allSectorStocks } from "@/lib/sector-groups";
 import { getSupabase } from "@/lib/supabase";
 import { recomputeMa } from "@/lib/stock-ma";
+import { fetchYahooHistory } from "@/lib/us-quote";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -173,6 +174,9 @@ async function fetchFullYear(ticker: string, isTpex: boolean, monthCount = 12): 
   if (all.length === 0) {
     const fugle = await fetchFugle(ticker);
     if (fugle.length > 0) return fugle;
+    // 興櫃股票：上市櫃日資料都沒有，改向 Yahoo（代號.TWO）取日線
+    const yahoo = await fetchYahooHistory(`${ticker}.TWO`, monthCount > 12 ? "2y" : "1y");
+    if (yahoo.length > 0) return yahoo;
   }
 
   return all.sort((a, b) => a.date.localeCompare(b.date));

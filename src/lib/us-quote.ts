@@ -75,10 +75,11 @@ export type UsPriceRow = {
 
 const ONE_YEAR_MS = 366 * 24 * 3600 * 1000;
 
-async function fetchYahooHistory(ticker: string): Promise<UsPriceRow[]> {
+// range：1mo、1y、2y…；興櫃股票（證交所、櫃買的上市櫃資料沒有）也用這支，代號加 .TWO
+export async function fetchYahooHistory(ticker: string, range = "1y"): Promise<UsPriceRow[]> {
   try {
     const res = await fetch(
-      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=1y&interval=1d`,
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${range}&interval=1d`,
       { headers: UA, cache: "no-store", signal: AbortSignal.timeout(8000) },
     );
     if (!res.ok) return [];

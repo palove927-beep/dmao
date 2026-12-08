@@ -3,7 +3,7 @@ import { categories } from "@/lib/stock-list";
 import { stockNameOr } from "@/lib/stock-name";
 import { taiwanToday, isStale } from "@/lib/market-day";
 import { getSupabase } from "@/lib/supabase";
-import { fetchUsHistory } from "@/lib/us-quote";
+import { fetchUsHistory, fetchYahooHistory } from "@/lib/us-quote";
 import { findMacro, MIS_CODE } from "@/lib/macro";
 import { fetchMisIndex } from "@/lib/macro-store";
 import { recomputeMa } from "@/lib/stock-ma";
@@ -265,7 +265,7 @@ function buildMonthRange(sinceDate?: string): { year: number; month: number }[] 
 
 // 未列在 stock-list 的代碼（比價頁可自由加入）無從得知上市或上櫃，
 // 因此兩個市場都試過才放棄。
-async function fetchExternal(ticker: string, isTpex: boolean, sinceDate?: string): Promise<PriceRow[]> {
+async function fetchListed(ticker: string, isTpex: boolean, sinceDate?: string): Promise<PriceRow[]> {
   if (isTpex) {
     const tpexPrices = await fetchTpex(ticker, sinceDate);
     if (tpexPrices.length > 0) return tpexPrices;
@@ -278,6 +278,17 @@ async function fetchExternal(ticker: string, isTpex: boolean, sinceDate?: string
   const fuglePrices = await fetchFugle(ticker, sinceDate);
   if (fuglePrices.length > 0) return fuglePrices;
   return fetchTpex(ticker, sinceDate);
+}
+
+// 興櫃股票：證交所、櫃買的上市櫃日資料都沒有，改向 Yahoo（代號.TWO）取日線
+async function fetchEmerging(ticker: string, sinceDate?: string): Promise<PriceRow[]> {
+  const rows = await fetchYahooHistory(`${ticker}.TWO`, sinceDate ? "3mo" : "1y");
+  return sinceDate ? rows.filter((r) => r.date > sinceDate) : rows;
+}
+
+async function fetchExternal(ticker: string, isTpex: boolean, sinceDate?: string): Promise<PriceRow[]> {
+  const listed = await fetchListed(ticker, isTpex, sinceDate);
+  return listed.length > 0 ? listed : fetchEmerging(ticker, sinceDate);
 }
 
 // ─── Route handler ───────────────────────────────────────
