@@ -927,7 +927,7 @@ export const scanStocks: ScanStock[] = [
   { ticker: "4568.T", name: "Daiichi Sankyo" },
   { ticker: "6857.T", name: "Advantest" },
   { ticker: "9433.T", name: "KDDI" },
-  { ticker: "8058.T", name: "Mitsubishi Corp", aliases: ["三菱商事", "Mitsubishi Corporation"] },
+  { ticker: "8058.T", name: "Mitsubishi Corp", aliases: ["三菱商事", "Mitsubishi Corporation", "Mitsubishi"] },
   { ticker: "8031.T", name: "Mitsui & Co" },
   { ticker: "9983.T", name: "Fast Retailing" },
   { ticker: "4502.T", name: "Takeda Pharmaceutical" },
