@@ -93,7 +93,6 @@ export const categories: Category[] = [
       { code: "H2", ticker: "3081", name: "聯亞", market: "tpex" },
       { code: "H3", ticker: "3105", name: "穩懋", market: "tpex" },
       { code: "H4", ticker: "4991", name: "環宇-KY", market: "tpex" },
-      { code: "H5", ticker: "8086", name: "宏捷科", market: "tpex" },
     ],
   },
   {
@@ -128,10 +127,9 @@ export const categories: Category[] = [
       { code: "K06", ticker: "3665", name: "貿聯-KY" },
       { code: "K07", ticker: "4931", name: "新盛力", market: "tpex" },
       { code: "K08", ticker: "6278", name: "台表科" },
-      { code: "K09", ticker: "6584", name: "南俊國際", market: "tpex" },
-      { code: "K10", ticker: "6805", name: "富世達" },
-      { code: "K11", ticker: "7788", name: "松川精密" },
-      { code: "K12", ticker: "8210", name: "勤誠" },
+      { code: "K09", ticker: "6805", name: "富世達" },
+      { code: "K10", ticker: "7788", name: "松川精密" },
+      { code: "K11", ticker: "8210", name: "勤誠" },
     ],
   },
   {
@@ -162,7 +160,6 @@ export const categories: Category[] = [
       { code: "N2", ticker: "3037", name: "欣興" },
       { code: "N3", ticker: "3715", name: "定穎投控" },
       { code: "N4", ticker: "4958", name: "臻鼎-KY" },
-      { code: "N5", ticker: "6191", name: "精成科" },
     ],
   },
   {
@@ -173,10 +170,9 @@ export const categories: Category[] = [
       { code: "O2", ticker: "3675", name: "德微", market: "tpex" },
       { code: "O3", ticker: "5425", name: "台半", market: "tpex" },
       { code: "O4", ticker: "6271", name: "同欣電" },
-      { code: "O5", ticker: "6719", name: "力智" },
-      { code: "O6", ticker: "7712", name: "博盛半導體", market: "tpex" },
-      { code: "O7", ticker: "8255", name: "朋程", market: "tpex" },
-      { code: "O8", ticker: "8261", name: "富鼎" },
+      { code: "O5", ticker: "7712", name: "博盛半導體", market: "tpex" },
+      { code: "O6", ticker: "8255", name: "朋程", market: "tpex" },
+      { code: "O7", ticker: "8261", name: "富鼎" },
     ],
   },
   {
@@ -198,9 +194,8 @@ export const categories: Category[] = [
     id: "R",
     label: "網通系統廠",
     stocks: [
-      { code: "R1", ticker: "4906", name: "正文" },
-      { code: "R2", ticker: "5388", name: "中磊" },
-      { code: "R3", ticker: "6285", name: "啟碁" },
+      { code: "R1", ticker: "5388", name: "中磊" },
+      { code: "R2", ticker: "6285", name: "啟碁" },
     ],
   },
   {
