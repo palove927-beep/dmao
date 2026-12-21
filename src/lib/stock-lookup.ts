@@ -650,7 +650,7 @@ export const scanStocks: ScanStock[] = [
   { ticker: "AAOI",  name: "Applied Optoelectronics" },
   // ─── 美股（科技/雲端/軟體）────────────────────────────
   { ticker: "DELL",  name: "Dell" },
-  { ticker: "HPE",   name: "HP Enterprise", aliases: ["Hewlett Packard Enterprise", "HPE"] },
+  { ticker: "HPE",   name: "Hewlett Packard Enterprise", aliases: ["HPE"] },
   { ticker: "HPQ",   name: "HP Inc" },
   { ticker: "SMCI",  name: "Super Micro Computer" },
   { ticker: "PLTR",  name: "Palantir" },
