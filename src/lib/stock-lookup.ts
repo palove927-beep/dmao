@@ -213,6 +213,7 @@ export const scanStocks: ScanStock[] = [
   { ticker: "2480",       name: "敦陽科",                 aliases: ["敦陽", "敦陽科技"] },
   { ticker: "7750",       name: "新代",                   aliases: ["新代科技", "Syntec"] },
   { ticker: "3234",       name: "光環",                   aliases: ["光環科技", "LuxNet"] },
+  { ticker: "1519",       name: "華城",                   aliases: ["華城電機", "Fortune Electric"] },
   { ticker: "4573",       name: "高明鐵" },
   { ticker: "4749",       name: "新應材" },
   { ticker: "4768",       name: "晶呈科技",              aliases: ["晶呈科"] },
