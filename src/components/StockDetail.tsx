@@ -464,10 +464,12 @@ export default function StockDetail({ ticker }: { ticker: string }) {
   const readoutChange = readout && readoutPrev ? readout.close - readoutPrev.close : null;
   const readoutPct = readoutChange != null && readoutPrev ? (readoutChange / readoutPrev.close) * 100 : null;
 
+  // 量圖刻度：volume 以「股」儲存，換成與提示框相同的單位（張／千股）再顯示
   function formatVolume(v: number) {
-    if (v >= 1e8) return `${(v / 1e8).toFixed(1)}億`;
-    if (v >= 1e4) return `${(v / 1e4).toFixed(0)}萬`;
-    return v.toLocaleString();
+    const n = v / 1000;
+    if (n >= 1e8) return `${(n / 1e8).toFixed(1)}億`;
+    if (n >= 1e4) return `${(n / 1e4).toFixed(1)}萬`;
+    return Math.round(n).toLocaleString();
   }
 
   const toggleStyle = (active: boolean): React.CSSProperties => ({
