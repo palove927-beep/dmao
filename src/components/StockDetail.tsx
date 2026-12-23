@@ -464,12 +464,9 @@ export default function StockDetail({ ticker }: { ticker: string }) {
   const readoutChange = readout && readoutPrev ? readout.close - readoutPrev.close : null;
   const readoutPct = readoutChange != null && readoutPrev ? (readoutChange / readoutPrev.close) * 100 : null;
 
-  // 量圖刻度：volume 以「股」儲存，換成與提示框相同的單位（張／千股）再顯示
+  // volume 以「股」儲存；刻度、提示框、讀值列一律換成張（美股千股），小數無條件捨去
   function formatVolume(v: number) {
-    const n = v / 1000;
-    if (n >= 1e8) return `${(n / 1e8).toFixed(1)}億`;
-    if (n >= 1e4) return `${(n / 1e4).toFixed(1)}萬`;
-    return Math.round(n).toLocaleString();
+    return Math.floor(v / 1000).toLocaleString();
   }
 
   const toggleStyle = (active: boolean): React.CSSProperties => ({
@@ -701,7 +698,7 @@ export default function StockDetail({ ticker }: { ticker: string }) {
                   </span>
                 )}
                 {readout.volume != null && readout.volume > 0 && (
-                  <span>量 <b>{(readout.volume / 1000).toLocaleString()}</b> {volumeUnit}</span>
+                  <span>量 <b>{formatVolume(readout.volume)}</b> {volumeUnit}</span>
                 )}
                 {maOn && MA_LINES.map((m) => (
                   <span key={m.key} style={{ color: m.color }}>
@@ -851,7 +848,7 @@ export default function StockDetail({ ticker }: { ticker: string }) {
                   axisLine={false} tickLine={false} width={56}
                   tickFormatter={formatVolume} />
                 <Tooltip
-                  formatter={(value: unknown) => [`${((value as number) / 1000).toLocaleString()}${volumeUnit}`, "成交量"]}
+                  formatter={(value: unknown) => [`${formatVolume(value as number)}${volumeUnit}`, "成交量"]}
                   labelFormatter={(label) => formatDateFull(label as string)}
                   contentStyle={{ fontSize: 13, borderRadius: 6, border: "1px solid #e5e7eb" }}
                 />
