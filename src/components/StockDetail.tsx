@@ -469,9 +469,13 @@ export default function StockDetail({ ticker }: { ticker: string }) {
   function formatVolume(v: number) {
     return Math.floor(isUsd ? v : v / 1000).toLocaleString();
   }
-  // 量圖左側刻度寬度有限：美股股數動輒上億，刻度改以「萬」為單位
+  // 量圖左側刻度寬度有限：美股股數動輒上億，刻度改用 K／M／B（小數無條件捨去）
   function formatVolumeTick(v: number) {
-    if (isUsd && v >= 1e4) return `${Math.floor(v / 1e4).toLocaleString()}萬`;
+    if (isUsd) {
+      if (v >= 1e9) return `${Math.floor(v / 1e9)}B`;
+      if (v >= 1e6) return `${Math.floor(v / 1e6)}M`;
+      if (v >= 1e3) return `${Math.floor(v / 1e3)}K`;
+    }
     return formatVolume(v);
   }
 
