@@ -453,8 +453,9 @@ export default function StockDetail({ ticker }: { ticker: string }) {
     volume: p.volume ?? 0,
     isUp: p.isUp,
   }));
-  // 台股成交量以「張」（千股）計，美股沒有張的概念，改標「千股」
-  const volumeUnit = data?.currency === "USD" ? "千股" : "張";
+  // 台股成交量以「張」（千股）計；美股沒有張的概念，直接以「股」計
+  const isUsd = data?.currency === "USD";
+  const volumeUnit = isUsd ? "股" : "張";
   const maxVolume = Math.max(...volumeData.map((v) => v.volume), 0);
 
   // 圖表上方的游標讀值列：沒有 hover 時顯示最新一日
@@ -464,9 +465,14 @@ export default function StockDetail({ ticker }: { ticker: string }) {
   const readoutChange = readout && readoutPrev ? readout.close - readoutPrev.close : null;
   const readoutPct = readoutChange != null && readoutPrev ? (readoutChange / readoutPrev.close) * 100 : null;
 
-  // volume 以「股」儲存；刻度、提示框、讀值列一律換成張（美股千股），小數無條件捨去
+  // volume 以「股」儲存；刻度、提示框、讀值列：台股換成張、美股維持股，小數無條件捨去
   function formatVolume(v: number) {
-    return Math.floor(v / 1000).toLocaleString();
+    return Math.floor(isUsd ? v : v / 1000).toLocaleString();
+  }
+  // 量圖左側刻度寬度有限：美股股數動輒上億，刻度改以「萬」為單位
+  function formatVolumeTick(v: number) {
+    if (isUsd && v >= 1e4) return `${Math.floor(v / 1e4).toLocaleString()}萬`;
+    return formatVolume(v);
   }
 
   const toggleStyle = (active: boolean): React.CSSProperties => ({
@@ -846,7 +852,7 @@ export default function StockDetail({ ticker }: { ticker: string }) {
                   tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
                 <YAxis domain={[0, maxVolume * 1.1]} tick={{ fontSize: 10, fill: "#9ca3af" }}
                   axisLine={false} tickLine={false} width={56}
-                  tickFormatter={formatVolume} />
+                  tickFormatter={formatVolumeTick} />
                 <Tooltip
                   formatter={(value: unknown) => [`${formatVolume(value as number)}${volumeUnit}`, "成交量"]}
                   labelFormatter={(label) => formatDateFull(label as string)}
